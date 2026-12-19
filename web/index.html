@@ -55,6 +55,12 @@ header { display: flex; align-items: center; gap: 12px; padding: 14px 24px 10px;
 .chip.bad { color: var(--danger); } .chip.bad .dot { background: var(--danger); }
 button.chip { cursor: pointer; }
 button.chip:hover { border-color: var(--border-strong); color: var(--text); }
+.chip.app-new b { font-weight: 650; }
+.chg { margin: 6px 0 0; padding: 0; list-style: none; max-height: 300px; overflow: auto; }
+.chg li { padding: 7px 0; border-top: 1px solid var(--border); font-size: 13px; }
+.chg li:first-child { border-top: 0; }
+.chg details { margin-top: 3px; } .chg summary { color: var(--muted); font-size: 12px; cursor: pointer; }
+.chg .more { white-space: pre-wrap; color: var(--muted); font-size: 12.5px; margin-top: 4px; }
 .updchip { background: var(--accent-soft); color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 35%, transparent); font-weight: 600; }
 
 /* ---------- layout ---------- */
@@ -269,9 +275,9 @@ table.lens tr.off td { color: var(--warn); }
 
 <header>
   <div class="logo"><svg xmlns="http://www.w3.org/2000/svg" viewBox="8 8 240 240" width="34" height="34" aria-hidden="true"><defs><linearGradient id="lg-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f2a44"/><stop offset="1" stop-color="#0b1020"/></linearGradient><linearGradient id="lg-disc" x1="0.1" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#67e8f9"/><stop offset=".45" stop-color="#818cf8"/><stop offset="1" stop-color="#c026d3"/></linearGradient><linearGradient id="lg-slice" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fdba74"/><stop offset="1" stop-color="#f43f5e"/></linearGradient><radialGradient id="lg-shine" cx=".3" cy=".25" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></radialGradient><filter id="lg-sh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#000" flood-opacity=".45"/></filter></defs><rect x="8" y="8" width="240" height="240" rx="56" fill="url(#lg-bg)"/><rect x="8.5" y="8.5" width="239" height="239" rx="55.5" fill="none" stroke="#fff" stroke-opacity=".09"/><path d="M123.94,136.54 L140.39,205.60 A88,88 0 1 1 205.60,140.39 L136.54,123.94 A17,17 0 1 0 123.94,136.54 Z" fill="url(#lg-disc)"/><clipPath id="lg-cb"><path d="M123.94,136.54 L140.39,205.60 A88,88 0 1 1 205.60,140.39 L136.54,123.94 A17,17 0 1 0 123.94,136.54 Z"/></clipPath><clipPath id="lg-cs"><path d="M148.31,136.88 L216.35,157.16 A88,88 0 0 1 157.16,216.35 L136.88,148.31 A17,17 0 0 0 148.31,136.88 Z"/></clipPath><circle cx="120" cy="120" r="74" fill="none" stroke="#fff" stroke-opacity="0.22" stroke-width="1.6" clip-path="url(#lg-cb)"/><circle cx="120" cy="120" r="58" fill="none" stroke="#fff" stroke-opacity="0.16" stroke-width="1.6" clip-path="url(#lg-cb)"/><circle cx="120" cy="120" r="42" fill="none" stroke="#fff" stroke-opacity="0.2" stroke-width="1.6" clip-path="url(#lg-cb)"/><circle cx="120" cy="120" r="28" fill="none" stroke="#fff" stroke-opacity="0.3" stroke-width="1.6" clip-path="url(#lg-cb)"/><path d="M123.94,136.54 L140.39,205.60 A88,88 0 1 1 205.60,140.39 L136.54,123.94 A17,17 0 1 0 123.94,136.54 Z" fill="url(#lg-shine)"/><path d="M148.31,136.88 L216.35,157.16 A88,88 0 0 1 157.16,216.35 L136.88,148.31 A17,17 0 0 0 148.31,136.88 Z" fill="url(#lg-slice)" filter="url(#lg-sh)"/><circle cx="132.02" cy="132.02" r="74" fill="none" stroke="#fff" stroke-opacity="0.28" stroke-width="1.6" clip-path="url(#lg-cs)"/><circle cx="132.02" cy="132.02" r="58" fill="none" stroke="#fff" stroke-opacity="0.2" stroke-width="1.6" clip-path="url(#lg-cs)"/><circle cx="132.02" cy="132.02" r="42" fill="none" stroke="#fff" stroke-opacity="0.25" stroke-width="1.6" clip-path="url(#lg-cs)"/><circle cx="132.02" cy="132.02" r="28" fill="none" stroke="#fff" stroke-opacity="0.35" stroke-width="1.6" clip-path="url(#lg-cs)"/></svg></div>
-  <div class="brand">MKV Ripper<small id="ver"></small></div>
+  <div class="brand">MKV Ripper</div>
   <div class="spacer"></div>
-  <button class="chip updchip" id="updChip" hidden><svg class="i" style="width:14px;height:14px"><use href="#i-download"/></svg><span></span></button>
+  <button class="chip" id="chipApp"><span class="dot"></span>MKV Ripper</button>
   <span class="chip tool" id="chipMakeMKV"><span class="dot"></span>MakeMKV</span>
   <span class="chip tool" id="chipMKVToolNix"><span class="dot"></span>MKVToolNix</span>
   <button class="btn ghost sm" id="joinBtn" title="Join MKV files into one"><svg class="i" style="width:16px;height:16px"><use href="#i-join"/></svg>Join files</button>
@@ -639,17 +645,88 @@ function renderNaming() {
   }
 }
 
+function setChip(el, cls, html, tip) {   // only touch the page when something changed
+  if (el.className !== cls) el.className = cls;
+  if (el.innerHTML !== html) el.innerHTML = html;
+  if (el.title !== tip) el.title = tip;
+}
 function renderHeader() {
-  $("#ver").textContent = B.build ? `build ${B.build}` : "";
-  const tools = B.tools || {};
-  const mk = $("#chipMakeMKV"), mm = $("#chipMKVToolNix");
-  mk.className = "chip tool " + (tools.makemkv ? "ok" : "bad");
-  mm.className = "chip tool " + (tools.mkvmerge ? "ok" : "warn");
-  mk.title = tools.makemkv || "Not installed"; mm.title = tools.mkvmerge || "Not installed (only needed for splitting)";
+  const tools = B.tools || {}, v = B.versions || {};
+  setChip($("#chipMakeMKV"), "chip tool " + (tools.makemkv ? "ok" : "bad"),
+    `<span class="dot"></span>MakeMKV${tools.makemkv && v.makemkv ? " " + esc(v.makemkv) : ""}`,
+    tools.makemkv ? `MakeMKV ${v.makemkv || ""} · ${tools.makemkv}\nUpdate it from Settings.` : "Not installed");
+  setChip($("#chipMKVToolNix"), "chip tool " + (tools.mkvmerge ? "ok" : "warn"),
+    `<span class="dot"></span>MKVToolNix${tools.mkvmerge && v.mkvtoolnix ? " " + esc(v.mkvtoolnix) : ""}`,
+    tools.mkvmerge ? `MKVToolNix ${v.mkvtoolnix || ""} · ${tools.mkvmerge}\nUpdate it from Settings.` : "Not installed (needed for splitting, chapters, tracks and joining)");
   $("#missingBanner").hidden = !!tools.makemkv || B.task === "install";
-  const u = $("#updChip");
-  u.hidden = !B.update;
-  if (B.update) u.querySelector("span").textContent = `Update to build ${B.update.build}`;
+  const u = B.update, mine = B.build ? `MKV Ripper build ${B.build}` : "MKV Ripper";
+  let cls = "chip", html = `<span class="dot"></span>${mine}`, tip = "";
+  switch (B.update_status) {
+    case "latest": cls += " ok"; tip = "Up to date. Click to check again."; break;
+    case "checking": tip = "Checking for updates…"; break;
+    case "available":
+      if (u && !u.skipped) { cls += " updchip app-new"; html = `${icon("download", "width:14px;height:14px")}${mine}<b>· update to ${u.build}</b>`; tip = `Build ${u.build} is ready. Click to see what's new.`; }
+      else if (u) { cls += " warn"; tip = `Build ${u.build} is available (you skipped it). Click to see what's new.`; }
+      break;
+    case "error": cls += " warn"; tip = (B.update_error || "Couldn't check for updates.") + " Click to try again."; break;
+    case "move": cls += " warn"; tip = "Move MKV Ripper to Applications so it can update itself. Click to move it."; break;
+    default: tip = "Running from source: no automatic updates.";
+  }
+  setChip($("#chipApp"), cls, html, tip);
+}
+
+/* ---------- updating MKV Ripper itself ---------- */
+let updateOpen = false, updatePrompted = false;
+async function appChipClick() {
+  const st = B.update_status;
+  if (st === "available") return openUpdate();
+  if (st === "move") return offerMove(true);
+  if (st === "latest" || st === "error") {
+    const r = await api.check_update(); await poll();
+    if (r.error) toast("error", r.error);
+    else if (r.latest) toast("info", `You have the latest build (${B.build}).`);
+    else openUpdate();
+  }
+}
+function openUpdate() {
+  const u = B.update;
+  if (updateOpen || !u) return;
+  updateOpen = true; updatePrompted = true;
+  dialog(`
+    <div class="dh"><h3>Update to build ${u.build}?</h3>
+      <p>You have build ${B.build}. Updating downloads the new version and restarts MKV Ripper; your settings are kept.</p></div>
+    <div class="content">
+      <b style="font-size:13px">What's changed</b>
+      <div id="uList"><div class="hint" style="margin-top:6px">Getting the list of changes from GitHub…</div></div>
+      <div class="callout err" id="uErr" hidden style="margin:10px 0 0"></div>
+    </div>
+    <div class="df"><button class="btn ghost" data-skip title="Don't ask about build ${u.build} again when MKV Ripper starts">Skip this build</button><div class="spacer"></div>
+      <button class="btn" data-x>Not now</button><button class="btn primary" data-ok>${icon("download", "width:16px;height:16px")}Update and restart</button></div>`,
+  (d, close) => {
+    const list = d.querySelector("#uList"), err = d.querySelector("#uErr"), ok = d.querySelector("[data-ok]");
+    const ghLink = `<a href="#" class="lnk" data-gh>See the changes on GitHub</a>`;
+    api.update_changes().then(r => {
+      if (!list.isConnected) return;
+      if (r.error) { list.innerHTML = `<div class="hint" style="margin-top:6px">${esc(r.error)} ${ghLink}</div>`; }
+      else if (!r.changes.length) { list.innerHTML = `<div class="hint" style="margin-top:6px">Only behind-the-scenes changes. ${ghLink}</div>`; }
+      else list.innerHTML = `<ul class="chg">${r.changes.map(c => `<li>${esc(c.title)}${c.details
+          ? `<details><summary>More</summary><div class="more">${esc(c.details)}</div></details>` : ""}</li>`).join("")}</ul>
+        <div class="hint" style="margin-top:6px">${ghLink}</div>`;
+      const a = list.querySelector("[data-gh]"); if (a) a.onclick = e => { e.preventDefault(); api.open_changes(); };
+    });
+    d.querySelector("[data-skip]").onclick = async () => {
+      await api.skip_update(); close(); await poll();
+      toast("info", `Skipped build ${u.build}. MKV Ripper won't ask about it again; the top bar still offers it if you change your mind.`);
+    };
+    ok.onclick = async () => {
+      if (B.busy) { err.textContent = "Wait for the current rip or task to finish, then update."; err.hidden = false; return; }
+      ok.disabled = true; ok.textContent = "Downloading…";
+      const r = await api.apply_update();
+      if (r.move) { close(); offerMove(true); }
+      else if (r.error) { err.textContent = r.error; err.hidden = false; ok.disabled = false; ok.innerHTML = `${icon("download", "width:16px;height:16px")}Update and restart`; }
+      else { close(); poll(); }
+    };
+  }, false, () => { updateOpen = false; });
 }
 
 function renderDisc() {
@@ -691,11 +768,11 @@ function toast(kind, text) {
   $("#toasts").appendChild(el);
   if (kind !== "error") setTimeout(() => el.remove(), 7000);
 }
-function dialog(html, onMount, modal = false) {
+function dialog(html, onMount, modal = false, onClose = null) {
   const scrim = document.createElement("div");
   scrim.className = "scrim";
   scrim.innerHTML = `<div class="dlg">${html}</div>`;
-  const close = () => { scrim.remove(); document.removeEventListener("keydown", key); };
+  const close = () => { if (!scrim.isConnected) return; scrim.remove(); document.removeEventListener("keydown", key); onClose && onClose(); };
   const key = e => { if (e.key === "Escape" && !modal) close(); };
   document.addEventListener("keydown", key);
   scrim.addEventListener("mousedown", e => { if (e.target === scrim && !modal) close(); });
@@ -854,7 +931,9 @@ function openSettings() {
         s.querySelector("#sDl").onclick = () => api.open_releases();
         return;
       }
-      s.textContent = r.latest ? "You have the latest build." : `Build ${r.build} is available — use the button at the top.`;
+      await poll();
+      if (r.latest) { s.textContent = "You have the latest build."; return; }
+      close(); openUpdate();
     };
   });
 }
@@ -1097,6 +1176,7 @@ async function poll() {
     showResult(st.result);
   }
   if (st.review) openReview(st.review); else reviewOpen = null;
+  if (!updatePrompted && st.update && !st.update.skipped && !st.busy && !document.querySelector("#dialogs .scrim")) openUpdate();
   renderHeader(); renderDisc(); renderFooter();
   if (wasBusy !== st.busy) renderTitles();
 }
@@ -1109,11 +1189,7 @@ function wire() {
   $("#settingsBtn").onclick = openSettings;
   $("#joinBtn").onclick = openJoin;
   $("#installMakeMKV").onclick = () => installTool("MakeMKV");
-  $("#updChip").onclick = () => confirmBox(`Update to build ${B.update.build}?`, "<p style='margin:0'>MKV Ripper will download the new version and restart.</p>",
-    "Update and restart", async () => {
-      const r = await api.apply_update();
-      if (r.move) offerMove(true); else if (r.error) toast("error", r.error);
-    });
+  $("#chipApp").onclick = appChipClick;
   $("#allBtn").onclick = () => { B.titles.forEach(t => { if (!isPlayAll(t)) S.checked.add(t.id); }); refreshNames(); };
   $("#noneBtn").onclick = () => { S.checked.clear(); refreshNames(); };
   $("#tlist").addEventListener("click", e => {

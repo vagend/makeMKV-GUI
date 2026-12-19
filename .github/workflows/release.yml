@@ -25,7 +25,9 @@ jobs:
 
       - name: Stamp build number
         shell: bash
-        run: echo "${{ github.run_number }}" > APP_BUILD
+        run: |
+          echo "${{ github.run_number }}" > APP_BUILD
+          echo "${{ github.sha }}" > APP_COMMIT   # lets the app list what changed since its own build
 
       - uses: actions/setup-python@v5
         with:
@@ -113,7 +115,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Stamp build number
-        run: echo "${{ github.run_number }}" > APP_BUILD
+        run: |
+          echo "${{ github.run_number }}" > APP_BUILD
+          echo "${{ github.sha }}" > APP_COMMIT
 
       - uses: actions/setup-python@v5
         with:
@@ -235,8 +239,9 @@ jobs:
         run: |
           gh release delete latest --yes --cleanup-tag || true
           echo "${{ github.run_number }}" > out/BUILD.txt   # what the app reads to see if it's out of date
+          echo "$GITHUB_SHA" > out/COMMIT.txt               # and what it compares with, to list the changes
           ls -la out
-          gh release create latest out/MKVRipper-setup.exe out/MKVRipper.exe out/BUILD.txt \
+          gh release create latest out/MKVRipper-setup.exe out/MKVRipper.exe out/BUILD.txt out/COMMIT.txt \
             out/MKVRipper-mac-AppleSilicon.dmg out/MKVRipper-mac-Intel.dmg \
             out/MKVRipper-mac-AppleSilicon.zip out/MKVRipper-mac-Intel.zip \
             --target "$GITHUB_SHA" \

@@ -13,6 +13,8 @@ BUILD = build_file.read_text().strip() if build_file.exists() else "0"
 
 datas = [(str(ROOT / "web"), "web"), (str(ROOT / "assets" / "icon.ico"), "assets")]
 datas += [(str(build_file), ".")] if build_file.exists() else []
+commit_file = ROOT / "APP_COMMIT"               # also written by the GitHub build
+datas += [(str(commit_file), ".")] if commit_file.exists() else []
 datas += collect_data_files("webview")          # pywebview's own scripts
 datas += collect_data_files("certifi")          # backup certificate list for HTTPS
 binaries = [] if MAC else collect_dynamic_libs("webview")   # its WebView2 helper DLLs (Windows)

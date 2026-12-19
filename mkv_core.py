@@ -97,17 +97,26 @@ def tool_in_app(path, kind):
 # Dependencies (winget) and app self-update (GitHub Releases)
 # ----------------------------------------------------------------------------
 
-def _read_build():
-    """Build number stamped in by GitHub Actions (0 when running the .py from source)."""
+def _read_stamp(name):
+    """A value stamped in by GitHub Actions ('' when running the .py from source)."""
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     try:
-        with open(os.path.join(base, "APP_BUILD")) as f:
-            return int(f.read().strip())
-    except (OSError, ValueError):
+        with open(os.path.join(base, name)) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def _read_build():
+    """Build number stamped in by GitHub Actions (0 when running the .py from source)."""
+    try:
+        return int(_read_stamp("APP_BUILD"))
+    except ValueError:
         return 0
 
 
 APP_BUILD = _read_build()
+APP_COMMIT = _read_stamp("APP_COMMIT")    # the exact code this build was made from (builds 30 and later)
 GITHUB_REPO = "vagend/makeMKV-GUI"
 EXE_ASSET = "MKVRipper.exe"
 RELEASES_PAGE = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -249,6 +258,69 @@ def latest_release():
     url = next((a["browser_download_url"] for a in data.get("assets", [])
                 if a.get("name", "").lower() == update_asset().lower()), None)
     return parse_build(data.get("name", "")), url
+
+
+def latest_commit():
+    """The code version the latest release was built from ('' if the release doesn't say)."""
+    req = urllib.request.Request(f"https://github.com/{GITHUB_REPO}/releases/latest/download/COMMIT.txt",
+                                 headers={"User-Agent": "MKVRipper"})
+    try:
+        with _urlopen(req, timeout=15) as r:
+            sha = r.read(64).decode("ascii", "replace").strip()
+    except urllib.error.HTTPError:
+        return ""
+    return sha if re.fullmatch(r"[0-9a-f]{7,40}", sha) else ""
+
+
+_NOT_NEWS = ("readme", "claude.md", "merge ")   # changes that don't change the app
+
+
+def changes_between(old, new):
+    """What changed from code version `old` to `new`: [{"title", "details"}], newest first, from the
+    commit messages on GitHub. Leaves out documentation-only changes and the co-author lines."""
+    req = urllib.request.Request(f"https://api.github.com/repos/{GITHUB_REPO}/compare/{old}...{new}",
+                                 headers={"Accept": "application/vnd.github+json", "User-Agent": "MKVRipper"})
+    with _urlopen(req, timeout=15) as r:
+        data = json.load(r)
+    out = []
+    for c in reversed(data.get("commits", [])):
+        lines = (c.get("commit", {}).get("message") or "").strip().splitlines()
+        if not lines or lines[0].lower().startswith(_NOT_NEWS):
+            continue
+        body = [ln.strip() for ln in lines[1:]
+                if not re.match(r"(co-authored-by|signed-off-by|claude-session):", ln.strip(), re.I)]
+        text = []                                # undo the hard line wrapping, keeping paragraphs and bullets
+        for ln in body:
+            if not ln:
+                text.append("")
+            elif text and text[-1] and not ln.startswith(("- ", "* ")):
+                text[-1] += " " + ln
+            else:
+                text.append(ln)
+        out.append({"title": lines[0].strip(), "details": re.sub(r"\n{3,}", "\n\n", "\n".join(text)).strip()})
+    return out
+
+
+def changes_page(old, new):
+    """The page on GitHub that shows the same changes."""
+    if old and new:
+        return f"https://github.com/{GITHUB_REPO}/compare/{old}...{new}"
+    return f"https://github.com/{GITHUB_REPO}/commits/main"
+
+
+def tool_version(text):
+    """'2.0.0' from 'MakeMKV v2.0.0 win(x64-release) started', '103.0' from 'mkvmerge v103.0 (...)'."""
+    m = re.search(r"\bv(\d+(?:\.\d+)+)", text or "")
+    return m.group(1) if m else ""
+
+
+def mkvmerge_version(mkvmerge):
+    try:
+        proc = _popen([mkvmerge, "--version"])
+        out, _ = proc.communicate(timeout=20)
+        return tool_version(out)
+    except Exception:  # noqa: BLE001 - only shown as information
+        return ""
 
 
 def is_frozen():
@@ -557,9 +629,9 @@ def run_robot(args, on_line=None):
     return proc.returncode, lines
 
 
-def list_drives(exe):
+def list_drives(exe, on_line=None):
     """Return [(index, drive_name, disc_name, device path)] for drives that exist."""
-    _, lines = run_robot([exe, "-r", "--cache=1", "info", "disc:9999"])
+    _, lines = run_robot([exe, "-r", "--cache=1", "info", "disc:9999"], on_line)
     drives = []
     for kind, f in lines:
         # DRV:index,visible,enabled,flags,drive name,disc name[,device path e.g. D: or /dev/sr0]

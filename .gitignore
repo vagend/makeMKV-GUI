@@ -3,3 +3,4 @@ __pycache__/
 *.mkv
 .mkvrip_*/
 APP_BUILD
+APP_COMMIT

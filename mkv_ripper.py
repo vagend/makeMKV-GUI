@@ -49,7 +49,12 @@ class Api:
             "progress": None,         # 0..1, or None for "working, no %"
             "notices": [],
             "result": None,
-            "update": None,           # {"build": n} when a newer build is on GitHub
+            "update": None,           # {"build": n, "skipped": bool} when a newer build is on GitHub
+            # "checking", "latest", "available", "error" (with update_error), "move" (Mac: not in Applications
+            # yet, so it can't update) or "source" (running the .py, no build number)
+            "update_status": "source",
+            "update_error": "",
+            "versions": {"makemkv": "", "mkvtoolnix": ""},
             "review": None,           # a split waiting for the person to check episode lengths
             "move_offer": core.mac_outside_applications(),   # Mac: offer to move into Applications
             "track_rule": None,       # {"copies_all": bool|None, "can_set": bool, "changed": bool}
@@ -154,15 +159,28 @@ class Api:
         st["settings"] = self._settings
         return st
 
+    def _read_versions(self):
+        """MKVToolNix's version (MakeMKV's comes from the drive check, which prints it anyway)."""
+        mm = self._tools()["mkvmerge"]
+        v = core.mkvmerge_version(mm) if mm else ""
+        with self._lock:
+            self._s["versions"] = dict(self._s["versions"], mkvtoolnix=v)
+
     def startup(self):
         core.cleanup_old_exe()
+        threading.Thread(target=self._read_versions, daemon=True).start()
         if core.is_frozen() and self._settings.get("icons_build") != core.APP_BUILD:
             # first run of a new build: get Windows to pick up the exe's current icon
             threading.Thread(target=core.refresh_icons, daemon=True).start()
             self.save_settings({"icons_build": core.APP_BUILD})
         if self._tools()["makemkv"]:
             self.refresh_drives()
-        if core.is_frozen() and not self._s["move_offer"]:   # can't update until it's in Applications
+        if not core.is_frozen():
+            self._set(update_status="source")
+        elif self._s["move_offer"]:                           # can't update until it's in Applications
+            self._set(update_status="move")
+        else:
+            self._set(update_status="checking")
             threading.Thread(target=self._check_update, daemon=True).start()
         return self.get_state()
 
@@ -177,9 +195,16 @@ class Api:
             self._notice("error", "MakeMKV isn't installed. Install it from Settings.")
             return False
 
+        def seen(kind, f):
+            if kind == "MSG" and len(f) >= 4 and f[0] == "1005":   # "MakeMKV v2.0.0 ... started"
+                v = core.tool_version(f[3])
+                if v:
+                    with self._lock:
+                        self._s["versions"] = dict(self._s["versions"], makemkv=v)
+
         def work():
             self._set(status="Looking for drives...")
-            drives = core.list_drives(exe)
+            drives = core.list_drives(exe, seen)
             self._set(drives=[{"index": i, "name": n, "disc": d, "path": p} for i, n, d, p in drives],
                       status="Ready" if drives else "No disc drives found")
         return self._run("drives", work)
@@ -482,6 +507,10 @@ class Api:
         else:
             self._mkvmerge = path
         self.save_settings({kind: path})
+        if kind == "mkvmerge":
+            threading.Thread(target=self._read_versions, daemon=True).start()
+        else:
+            threading.Timer(0.2, self.refresh_drives).start()      # also reads MakeMKV's version
         return self._tools()
 
     def _dialog(self, kind, start):
@@ -540,22 +569,66 @@ class Api:
             else:
                 self._notice("error", f"{package} wasn't installed. {last or f'{how} exit code {code}'}")
             self._set(status="Ready")
-            if package == "MakeMKV" and now and not self._s["drives"]:
+            if package == "MakeMKV" and now:          # finds drives and reads the new version
                 threading.Timer(0.5, self.refresh_drives).start()
+            if package == "MKVToolNix" and now:
+                threading.Thread(target=self._read_versions, daemon=True).start()
         return self._run("install", work)
 
     def _check_update(self):
         try:
             build, url = core.latest_release()
         except Exception as e:  # noqa: BLE001
-            return {"error": f"Couldn't reach GitHub: {e}"}
+            msg = f"Couldn't reach GitHub: {e}"
+            self._set(update_status="error", update_error=msg)
+            return {"error": msg}
         newer = bool(url) and build > core.APP_BUILD
-        self._set(update={"build": build} if newer else None)
+        try:
+            self._update_commit = core.latest_commit() if newer else ""
+        except Exception:  # noqa: BLE001 - only needed for the list of changes
+            self._update_commit = ""
+        self._changes = None
+        skipped = newer and int(self._settings.get("skip_build") or 0) >= build
+        self._set(update={"build": build, "skipped": skipped} if newer else None,
+                  update_status="available" if newer else "latest", update_error="")
         self._update_url = url if newer else None
         return {"latest": not newer, "build": build}
 
     def check_update(self):
+        if not core.is_frozen():
+            return {"error": "This copy is running from source, so it doesn't update itself."}
+        self._set(update_status="checking")
         return self._check_update()
+
+    def skip_update(self):
+        """Don't offer this build again when MKV Ripper starts (a newer one still will be)."""
+        u = self._s.get("update")
+        if u:
+            self.save_settings({"skip_build": u["build"]})
+            self._set(update=dict(u, skipped=True))
+        return True
+
+    def update_changes(self):
+        """What changed between this copy and the update: {"changes": [...], "page": url} or
+        {"error": ..., "page": url}. Fetched once per check."""
+        new = getattr(self, "_update_commit", "")
+        page = core.changes_page(core.APP_COMMIT, new)
+        if not core.APP_COMMIT:
+            return {"error": "This copy of MKV Ripper is too old to list the changes itself.", "page": page}
+        if not new:
+            return {"error": "The new build doesn't say which version it is, so the changes can't be listed here.",
+                    "page": page}
+        if getattr(self, "_changes", None) is None:
+            try:
+                self._changes = core.changes_between(core.APP_COMMIT, new)
+            except Exception as e:  # noqa: BLE001
+                return {"error": f"Couldn't get the list of changes from GitHub ({e}).", "page": page}
+        return {"changes": self._changes, "page": page}
+
+    def open_changes(self):
+        import webbrowser
+        webbrowser.open(core.changes_page(core.APP_COMMIT, getattr(self, "_update_commit", "")))
+        return True
 
     def apply_update(self):
         url = getattr(self, "_update_url", None)
@@ -581,7 +654,8 @@ class Api:
             self._set(status="Restarting...")
             time.sleep(0.5)
             self._window.destroy()
-        self._run("update", work)
+        if not self._run("update", work):
+            return {"error": "Wait for the current rip or task to finish, then update."}
         return {"ok": True}
 
     def move_to_applications(self):
