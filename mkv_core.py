@@ -85,6 +85,41 @@ def find_mkvmerge():
     return shutil.which("mkvmerge") or ""
 
 
+def find_vlc():
+    """VLC, used to preview a title or chapter from the disc before ripping it."""
+    if IS_MAC:
+        cands = ["/Applications/VLC.app/Contents/MacOS/VLC",
+                 os.path.expanduser("~/Applications/VLC.app/Contents/MacOS/VLC")]
+    elif sys.platform == "win32":
+        cands = [os.path.join(os.environ.get(v, ""), "VideoLAN", "VLC", "vlc.exe")
+                 for v in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432") if os.environ.get(v)]
+    else:
+        cands = []
+    for p in cands:
+        if os.path.isfile(p):
+            return p
+    return shutil.which("vlc") or ""
+
+
+def vlc_dvd_address(root, title_no, chapter=None):
+    """What VLC opens to play DVD title `title_no` (the disc's own number, as VLC's Title menu shows it)
+    from `chapter`, straight from the disc in folder `root` (e.g. 'D:\\' or '/Volumes/DISC')."""
+    path = root.replace("\\", "/").rstrip("/") + "/"
+    if not path.startswith("/"):
+        path = "/" + path                                  # dvd:///D:/ on Windows, dvd:///Volumes/X/ on a Mac
+    return f"dvd://{path}#{int(title_no)}" + (f":{int(chapter)}" if chapter else "")
+
+
+def open_in_vlc(vlc, address):
+    """Start VLC on its own; it isn't stopped when a rip is stopped or MKV Ripper closes."""
+    kwargs = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+    if sys.platform == "win32":
+        kwargs["creationflags"] = 0x00000008 | 0x00000200   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    subprocess.Popen([vlc, address], **kwargs)
+
+
 def tool_in_app(path, kind):
     """On a Mac people pick MakeMKV.app or MKVToolNix.app; use the command-line tool inside it."""
     if path.endswith(".app") and os.path.isdir(path):
@@ -155,12 +190,13 @@ def _urlopen(req, timeout):
                                           context=ssl.create_default_context(cafile=certifi.where()))
         except ImportError:
             raise e from None
-WINGET_IDS = {"MakeMKV": "GuinpinSoft.MakeMKV", "MKVToolNix": "MoritzBunkus.MKVToolNix"}
+WINGET_IDS = {"MakeMKV": "GuinpinSoft.MakeMKV", "MKVToolNix": "MoritzBunkus.MKVToolNix", "VLC": "VideoLAN.VLC"}
 # Mac: Homebrew can install MKVToolNix; it dropped MakeMKV (it failed Apple's Gatekeeper check), so MakeMKV
 # comes from its website.
-BREW_CASKS = {"MKVToolNix": "mkvtoolnix-app"}
+BREW_CASKS = {"MKVToolNix": "mkvtoolnix-app", "VLC": "vlc"}
 TOOL_PAGES = {"MakeMKV": "https://www.makemkv.com/download/",
-              "MKVToolNix": "https://mkvtoolnix.download/downloads.html#macosx"}
+              "MKVToolNix": "https://mkvtoolnix.download/downloads.html#macosx",
+              "VLC": "https://www.videolan.org/vlc/"}
 
 
 def find_brew():

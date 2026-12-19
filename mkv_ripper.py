@@ -88,7 +88,8 @@ class Api:
             "makemkv": self._makemkv or "",
             "mkvmerge": self._mkvmerge or "",
             "winget": False if core.IS_MAC else bool(core.find_winget()),
-            "installer": {"MakeMKV": core.installer_for("MakeMKV"), "MKVToolNix": core.installer_for("MKVToolNix")},
+            "vlc": core.find_vlc(),
+            "installer": {p: core.installer_for(p) for p in ("MakeMKV", "MKVToolNix", "VLC")},
         }
 
     def _run(self, task, fn):
@@ -237,6 +238,7 @@ class Api:
             root = core.dvd_root(drive.get("path", ""), drive.get("disc", ""))
             got = 0
             for t in titles:
+                t["playable"] = bool(root and t.get("dvd"))      # VLC can preview it from the disc
                 if root and t.get("dvd"):
                     ct = core.dvd_chapter_times(root, t["dvd"])
                     if ct and len(ct[0]) == t["chapters"]:
@@ -246,11 +248,33 @@ class Api:
                           else "Chapter times will be read after ripping (couldn't read them from the disc)")
             self._s["track_rule"] = self._track_rule()
             with self._lock:
-                self._s.update(titles=titles, play_all=play_all, scanned={"disc": disc, "minlen": minlen},
+                self._s.update(titles=titles, play_all=play_all, scanned={"disc": disc, "minlen": minlen, "root": root},
                                scan_id=self._s["scan_id"] + 1,
                                status=f"Found {len(titles)} title{'s' if len(titles) != 1 else ''}"
                                if titles else "No titles found. Try a lower minimum length in Settings.")
         return self._run("scan", work)
+
+    def play(self, title_id, chapter=None):
+        """Open a title (from `chapter`, if given) in VLC, straight from the disc."""
+        if self._s["busy"] and self._s["task"] in ("rip", "scan"):
+            return {"error": "Wait until the rip is finished: VLC and MakeMKV reading the disc at the same time "
+                             "would slow the rip down a lot."}
+        sc = self._s.get("scanned") or {}
+        t = next((x for x in self._s["titles"] if x["id"] == title_id), None)
+        if not t:
+            return {"error": "Scan the disc again."}
+        if not (sc.get("root") and t.get("dvd")):
+            return {"error": "Previewing works with DVDs. VLC can't play this disc (most Blu-rays are copy-protected)."}
+        vlc = core.find_vlc()
+        if not vlc:
+            return {"need": "VLC"}
+        address = core.vlc_dvd_address(sc["root"], t["dvd"], chapter)
+        self._logline(f"--- Opening in VLC: {address}")
+        try:
+            core.open_in_vlc(vlc, address)
+        except OSError as e:
+            return {"error": f"Couldn't start VLC: {e}"}
+        return {"ok": True}
 
     def preview(self, req):
         try:
@@ -582,7 +606,8 @@ class Api:
                                  "MKV Ripper finds it by itself.")
             return True
         tools = self._tools()
-        installed = bool(tools["makemkv"] if package == "MakeMKV" else tools["mkvmerge"])
+        key = {"MakeMKV": "makemkv", "MKVToolNix": "mkvmerge", "VLC": "vlc"}[package]
+        installed = bool(tools[key])
         action = "upgrade" if installed else "install"
 
         def work():
@@ -598,7 +623,7 @@ class Api:
                 self._makemkv = core.find_makemkvcon()
             if package == "MKVToolNix" and not self._tools()["mkvmerge"]:
                 self._mkvmerge = core.find_mkvmerge()
-            now = self._tools()["makemkv" if package == "MakeMKV" else "mkvmerge"]
+            now = self._tools()[key]
             last = tail[-1] if tail else ""
             if now and (code == 0 or installed):
                 self._notice("info", f"{package}: {last or 'done'}")
