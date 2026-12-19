@@ -140,8 +140,8 @@ label.f { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; co
 .empty svg { width: 42px; height: 42px; color: var(--faint); stroke-width: 1.5; margin-bottom: 8px; }
 .empty b { display: block; color: var(--text); font-size: 15px; margin-bottom: 4px; }
 .listbar { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-@media (max-width: 980px) { .trow { grid-template-columns: 24px 50px 70px 0 0 minmax(150px, 180px) 124px minmax(0, 1fr); gap: 10px; }
-  .trow .ch, .trow .sz { visibility: hidden; } }
+@media (max-width: 980px) { .trow { grid-template-columns: 24px 50px 70px 62px 0 minmax(140px, 170px) 116px minmax(0, 1fr); gap: 10px; }
+  .trow .sz { visibility: hidden; } }
 @media (max-width: 860px) { .chip.tool { display: none; } }
 
 /* ---------- footer ---------- */
@@ -209,6 +209,17 @@ table.lens tr.off td { color: var(--warn); }
 .lenline { font-size: 11px; color: var(--muted); margin-top: 3px; white-space: nowrap; }
 .chaps { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 4px 12px; font-size: 12px; margin-top: 6px; }
 .chaps span { color: var(--muted); } .chaps b { color: var(--text); font-weight: 500; margin-left: 6px; }
+.pill.chp { height: 26px; padding: 0 9px; font-variant-numeric: tabular-nums; }
+.trow .len .kept { color: var(--accent-text); font-weight: 600; }
+.ctab { border: 1px solid var(--border); border-radius: 10px; margin-top: 10px; max-height: 320px; overflow: auto; }
+.crow { display: grid; grid-template-columns: 30px 1fr 1fr; gap: 10px; padding: 5px 12px; font-size: 13px; border-top: 1px solid var(--border);
+  cursor: pointer; font-variant-numeric: tabular-nums; }
+.crow:first-child { border-top: 0; }
+.crow.head { cursor: default; color: var(--muted); font-size: 11.5px; background: var(--surface-2); position: sticky; top: 0; }
+.crow.in { background: var(--accent-soft); color: var(--accent-text); }
+.crow.anchor { box-shadow: inset 3px 0 0 var(--accent); }
+.crow:not(.head):hover { outline: 1px solid var(--border-strong); outline-offset: -1px; }
+.crow .r { text-align: right; }
 .jlist { border: 1px solid var(--border); border-radius: 10px; margin: 10px 0 4px; max-height: 300px; overflow: auto; }
 .jrow { display: grid; grid-template-columns: 26px 1fr auto auto auto; gap: 10px; align-items: center; padding: 6px 8px 6px 10px;
   border-top: 1px solid var(--border); font-size: 13px; background: var(--surface); cursor: grab; }
@@ -342,6 +353,7 @@ const S = {                       // what the user has chosen
   langs: "eng",                   // languages whose audio and subtitles are ticked by default
   checked: new Set(), how: {},    // how[id] = {how: "split"|"whole", eps, pts}
   tracks: {},                     // tracks[id] = stream numbers to keep (set once the person changes them)
+  range: {},                      // range[id] = [first, last] chapters to keep (unset = the whole title)
   names: {}, nameErr: "",
 };
 let B = { titles: [], drives: [], play_all: {}, tools: {}, busy: false, scan_id: 0, notices: [] };   // last state from Python
@@ -400,6 +412,11 @@ function splitLens(t, h) {   // short "47:21 · 48:02 · 46:44" for the title ro
   return pts ? epLengths(t.chapter_times, t.chapter_total, pts).map(e => fmtLen(e.secs)).join(" · ") : "";
 }
 
+function rangeSecs(t, rg) {   // length of chapters rg[0]..rg[1], or null if the chapter times aren't known
+  const c = t.chapter_times; if (!c || !rg) return null;
+  return (rg[1] < c.length ? c[rg[1]] : t.chapter_total) - c[rg[0] - 1];
+}
+
 function parsePts(text, chapters) {
   const parts = text.split(/[\s,]+/).filter(Boolean);
   if (!parts.length) throw new Error("Enter the chapters where episodes 2, 3, … start, or click Fill in.");
@@ -421,6 +438,7 @@ function request() {
     titles: B.titles.filter(t => S.checked.has(t.id)).map(t => {
       const r = { id: t.id, ...(S.how[t.id] || {how: "single"}) };
       if ((t.tracks || []).length) r.tracks = chosenTracks(t);
+      if (S.range[t.id]) { r.range = S.range[t.id]; r.how = "single"; }
       return r;
     }) };
 }
@@ -550,6 +568,7 @@ function renderTitles() {
     let pill;
     if (S.mode === "movie") pill = `<span class="pill none">—</span>`;
     else if (pa) pill = `<span class="pill mute" title="This title is the other titles joined together">Play all · skip</span>`;
+    else if (S.range[t.id]) pill = `<span class="pill mute" title="Keeping only some chapters, saved as one file">Chapters ${S.range[t.id][0]}–${S.range[t.id][1]}</span>`;
     else if (h && h.how === "split") { const ls = splitLens(t, h);
       pill = `<button class="pill accent" data-eps="${t.id}" title="${ls ? "Episode lengths: " + ls : "Lengths are shown after ripping, before splitting"}">${icon("scissors")}${epCount(t.id)} episodes · split</button>` +
         (ls ? `<div class="lenline mono">${ls}</div>` : ""); }
@@ -571,8 +590,8 @@ function renderTitles() {
     }
     html += `<div class="trow t ${on ? "on" : ""} ${pa ? "skip" : ""}" data-id="${t.id}">
       <input type="checkbox" ${on ? "checked" : ""} tabindex="-1">
-      <span class="num">${esc(t.label)}</span><span class="len">${esc(t.duration || "")}</span>
-      <span class="ch">${t.chapters || ""}</span><span class="sz">${esc(t.size || "")}</span>
+      <span class="num">${esc(t.label)}</span>${lenCell(t)}
+      <span class="ch">${chapCell(t)}</span><span class="sz">${esc(t.size || "")}</span>
       <span>${pill}</span><span>${trk}</span>${out}</div>`;
   }
   box.innerHTML = html;
@@ -589,6 +608,19 @@ function renderTitles() {
     $("#multiNote span").textContent = `Title ${warnT.label} is ${warnT.duration} long, so it probably holds several episodes.`;
     $("#multiBtn").onclick = () => openEpisodes(warnT.id);
   }
+}
+
+function chapCell(t) {
+  if (!t.chapters) return "";
+  const rg = S.range[t.id];
+  if (t.chapters < 2) return String(t.chapters);
+  return rg ? `<button class="pill chp accent" data-chap="${t.id}" title="Keeping chapters ${rg[0]} to ${rg[1]} of ${t.chapters}. Click to change.">${rg[0] === rg[1] ? rg[0] : rg[0] + "–" + rg[1]}</button>`
+            : `<button class="pill chp" data-chap="${t.id}" title="Pick which chapters to keep">${t.chapters}</button>`;
+}
+function lenCell(t) {
+  const rg = S.range[t.id], k = rangeSecs(t, rg);
+  if (rg && k != null) return `<span class="len" title="Whole title: ${esc(t.duration || "")}"><span class="kept">${fmtLen(k)}</span></span>`;
+  return `<span class="len">${esc(t.duration || "")}</span>`;
 }
 
 function renderNaming() {
@@ -767,6 +799,7 @@ function openEpisodes(id) {
         S.how[id] = how === "whole" ? { how: "whole", eps: nEps() }
           : manual ? { how: "split", pts: parsePts(P.value, t.chapters) } : { how: "split", auto: true, eps: nEps() };
       } catch (e) { err.textContent = e.message; err.hidden = false; return; }
+      delete S.range[id];             // splitting works on the whole title
       S.checked.add(id); close(); refreshNames();
     };
     d.querySelector("[data-ok]").onclick = save;
@@ -864,6 +897,58 @@ function showResult(res) {
       : `<div class="hint" style="margin:0">Insert the next disc and scan it. For the next disc, set First episode to continue the numbering.</div>`}</div>
     <div class="df"><div class="spacer"></div><button class="btn" data-open>${icon("folder")}Open folder</button><button class="btn primary" data-x>OK</button></div>`,
   (d, close) => { d.querySelector("[data-x]").onclick = close; d.querySelector("[data-open]").onclick = () => api.open_folder(res.out); });
+}
+
+/* ---------- keep only some chapters of a title ---------- */
+function openChapters(id) {
+  const t = byId(id); if (!t || B.busy) return;
+  const N = t.chapters, times = t.chapter_times, cur = S.range[id] || [1, N];
+  let from = cur[0], to = cur[1], anchor = null;
+  const opts = sel => Array.from({length: N}, (_, i) => `<option value="${i + 1}" ${i + 1 === sel ? "selected" : ""}>${i + 1}</option>`).join("");
+  dialog(`
+    <div class="dh"><h3>Chapters in title ${esc(t.label)}</h3>
+      <p>${esc(t.duration || "")} · ${N} chapters. Pick the chapters to keep; the rest of the title is left out of the file.</p></div>
+    <div class="content">
+      <div class="row"><span>Keep chapters</span><select class="input" id="cFrom" style="width:76px">${opts(from)}</select>
+        <span>to</span><select class="input" id="cTo" style="width:76px">${opts(to)}</select>
+        <span class="hint" id="cSum" style="margin:0 0 0 6px"></span></div>
+      <div class="hint" style="margin-top:6px">${times ? "Or click the first chapter you want, then the last." : "The chapter lengths can't be read from this disc before ripping, so only the chapter numbers are shown."}</div>
+      ${times ? `<div class="ctab" id="cTab"></div>` : ""}
+      <div class="hint" style="margin-top:10px">MakeMKV can only rip whole titles, so the whole title is ripped and then cut down to these chapters, without re-encoding.${S.mode === "tv" && S.how[id] ? " This replaces splitting this title into episodes." : ""}</div>
+      <div class="callout err" id="cErr" hidden style="margin:10px 0 0"></div>
+    </div>
+    <div class="df"><button class="btn ghost" data-all>Keep the whole title</button><div class="spacer"></div>
+      <button class="btn" data-x>Cancel</button><button class="btn primary" data-ok>Save</button></div>`,
+  (d, close) => {
+    const fS = d.querySelector("#cFrom"), tS = d.querySelector("#cTo"), tab = d.querySelector("#cTab"), err = d.querySelector("#cErr");
+    const draw = () => {
+      fS.value = from; tS.value = to;
+      const k = rangeSecs(t, [from, to]);
+      d.querySelector("#cSum").textContent = from === 1 && to === N ? "(the whole title)"
+        : (k != null ? `${fmtLen(times[from - 1])} to ${fmtLen(to < N ? times[to] : t.chapter_total)} · ${fmtLen(k)}` : `${to - from + 1} of ${N} chapters`);
+      if (!tab) return;
+      tab.innerHTML = `<div class="crow head"><span>#</span><span>Starts at</span><span class="r">Length</span></div>` +
+        times.map((x, i) => { const n = i + 1, end = n < N ? times[n] : t.chapter_total;
+          return `<div class="crow ${n >= from && n <= to ? "in" : ""} ${anchor === n ? "anchor" : ""}" data-c="${n}"><span>${n}</span><span>${fmtLen(x)}</span><span class="r">${fmtLen(end - x)}</span></div>`; }).join("");
+    };
+    fS.onchange = () => { from = +fS.value; if (to < from) to = from; anchor = null; draw(); };
+    tS.onchange = () => { to = +tS.value; if (from > to) from = to; anchor = null; draw(); };
+    if (tab) tab.addEventListener("click", e => {
+      const r = e.target.closest("[data-c]"); if (!r) return;
+      const n = +r.dataset.c;
+      if (anchor === null) { anchor = n; from = to = n; }
+      else { from = Math.min(anchor, n); to = Math.max(anchor, n); anchor = null; }
+      draw();
+    });
+    d.querySelector("[data-all]").onclick = () => { delete S.range[id]; close(); refreshNames(); renderTitles(); };
+    d.querySelector("[data-ok]").onclick = () => {
+      if (from < 1 || to > N || from > to) { err.textContent = "Pick a first chapter that comes before the last."; err.hidden = false; return; }
+      if (from === 1 && to === N) delete S.range[id];
+      else { S.range[id] = [from, to]; delete S.how[id]; }
+      S.checked.add(id); close(); refreshNames(); renderTitles();
+    };
+    draw();
+  });
 }
 
 /* ---------- join MKV files ---------- */
@@ -1000,7 +1085,7 @@ async function poll() {
   for (const n of st.notices || []) if (n.id > seenNotice) { seenNotice = n.id; toast(n.kind, n.text); }
   if (st.scan_id !== seenScan) {          // a new scan: reset the choices
     seenScan = st.scan_id;
-    S.tracks = {};
+    S.tracks = {}; S.range = {};
     S.checked = new Set(); S.how = {};
     const pa = Object.values(st.play_all || {})[0];
     if (pa && S.mode === "tv") pa.forEach(id => S.checked.add(id));
@@ -1034,6 +1119,8 @@ function wire() {
   $("#tlist").addEventListener("click", e => {
     const pill = e.target.closest("[data-eps]");
     if (pill) { openEpisodes(+pill.dataset.eps); return; }
+    const cp = e.target.closest("[data-chap]");
+    if (cp) { openChapters(+cp.dataset.chap); return; }
     const tp = e.target.closest("[data-trk]");
     if (tp) { openTracks(+tp.dataset.trk); return; }
     const row = e.target.closest(".trow.t");

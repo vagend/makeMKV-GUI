@@ -252,6 +252,8 @@ class Api:
         plan = []
         for r in rows:
             how, eps, pts = r.get("how", "single"), int(r.get("eps") or 1), list(r.get("pts") or [])
+            if r.get("range"):                       # keeping only some chapters: one episode, no splitting
+                how, eps, pts = "single", 1, []
             t = next((x for x in self._s["titles"] if x["id"] == r["id"]), {})
             if how == "split" and (pts or (r.get("auto") and eps > 1)):
                 n = len(pts) + 1 if pts else eps
@@ -298,6 +300,20 @@ class Api:
             if any(pts for _, _, pts, _ in plan) and not mkvmerge:
                 return {"confirm": "nosplit"}
         by_id = {t["id"]: t for t in self._s["titles"]}
+        ranges = {}                                  # title id -> (first, last) chapter to keep
+        for r in req.get("titles", []):
+            rg = r.get("range")
+            if rg:
+                try:
+                    a, b = int(rg[0]), int(rg[1])
+                except (TypeError, ValueError, IndexError):
+                    return {"error": "The chapters to keep aren't valid. Open the title's Chapters window again."}
+                n = by_id.get(r["id"], {}).get("chapters") or b
+                if not 1 <= a <= b <= n:
+                    return {"error": f"Title {by_id.get(r['id'], {}).get('label', r['id'])} only has {n} chapters."}
+                ranges[r["id"]] = (a, b)
+        if ranges and not mkvmerge:
+            return {"error": "Keeping only some chapters needs MKVToolNix. Install it from Settings."}
         chosen_tracks = {r["id"]: r["tracks"] for r in req.get("titles", []) if isinstance(r.get("tracks"), list)}
         disc, minlen = sc["disc"], sc["minlen"]
 
@@ -316,6 +332,11 @@ class Api:
                     self._logline(f"Will split into {pts['episodes']} episodes; you'll check the lengths before it splits")
                 elif pts:
                     self._logline(f"Will split before chapters {','.join(map(str, pts))}")
+                rg = ranges.get(tid)
+                if rg:
+                    self._logline(f"Will keep chapters {rg[0]}-{rg[1]}")
+                    base, ext = os.path.splitext(paths[0])
+                    fallback = f"{base} (whole title){ext}"
                 tnotes = []
                 tr = None
                 if tid in chosen_tracks and by_id.get(tid, {}).get("tracks"):
@@ -324,16 +345,23 @@ class Api:
                                         tracks=tr, notes=tnotes, size_bytes=by_id.get(tid, {}).get("bytes", 0),
                                         on_copy_progress=lambda pct, lab=lab: self._set(
                                             progress=pct / 100, status=f"Copying title {lab} to the save folder..."),
-                                        split_points=pts, fallback_path=fallback,
+                                        split_points=pts, fallback_path=fallback, chapters=rg,
                                         on_review=lambda times, total, p, n, lab=lab, names=paths: self._ask_review(
                                             lab, times, total, p, n, [os.path.basename(x) for x in names]),
-                                        on_split_progress=lambda pct: self._set(progress=pct / 100,
-                                                                                status=f"Splitting title {lab}..."))
+                                        on_split_progress=lambda pct, lab=lab, rg=rg: self._set(
+                                            progress=pct / 100, status=(f"Keeping chapters {rg[0]}-{rg[1]} of title {lab}..."
+                                                                        if rg else f"Splitting title {lab}...")))
                 for t in tnotes:
                     self._logline(f"Title {lab}: {t}")
                     notes.append(f"Title {lab}: {t}")
                 if result == "whole":
                     self._logline(f"Title {lab} kept as one file: {os.path.basename(fallback)}")
+                    done += 1
+                elif result.startswith("fallback") and rg:
+                    msg = (f"Title {lab}: couldn't keep just chapters {rg[0]}-{rg[1]} ({result.split(': ', 1)[1]}), "
+                           f"so the whole title was saved as {os.path.basename(fallback)}")
+                    self._logline(msg)
+                    notes.append(msg)
                     done += 1
                 elif result.startswith("fallback"):
                     msg = (f"Title {lab} couldn't be split ({result.split(': ', 1)[1]}), so it was saved as one "

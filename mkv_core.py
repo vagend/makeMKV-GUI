@@ -453,6 +453,23 @@ def auto_split_points(times, total, episodes):
     return points
 
 
+def _mkv_time(s):
+    """Seconds -> mkvmerge's HH:MM:SS.nnn."""
+    return f"{int(s // 3600):02d}:{int(s % 3600 // 60):02d}:{s % 60:06.3f}"
+
+
+def chapter_cut(times, first, last):
+    """mkvmerge --split value that keeps only chapters first..last (1-based, inclusive) of a file whose
+    chapters start at `times`. Returns (value, start seconds, end seconds or None for the end of the file)."""
+    if not times:
+        raise RuntimeError("the ripped file has no chapters")
+    if not 1 <= first <= last <= len(times):
+        raise RuntimeError(f"the ripped file has {len(times)} chapters, so chapters {first}-{last} aren't all there")
+    start = times[first - 1]
+    end = times[last] if last < len(times) else None
+    return f"parts:{_mkv_time(start)}-{_mkv_time(end) if end is not None else ''}", start, end
+
+
 def parse_split_points(text, chapters=None):
     """'6, 11' -> [6, 11]. Each number is a chapter where a NEW episode starts."""
     text = text.strip()
@@ -990,11 +1007,13 @@ def _copy_with_progress(src, dst, on_progress=None):
 
 def rip_title(exe, disc_index, minlength, title_id, final_paths, on_line=None,
               mkvmerge=None, split_points=None, on_split_progress=None, fallback_path=None,
-              on_review=None, tracks=None, notes=None, size_bytes=0, on_copy_progress=None):
+              on_review=None, tracks=None, notes=None, size_bytes=0, on_copy_progress=None, chapters=None):
     """Rip one title into a temp folder, optionally split it at chapters, then move the
     result(s) to final_paths (one path, or one per episode when splitting).
     If splitting fails and fallback_path is given, the whole rip is saved there instead
     (a multi-episode file like S1E1-E3.mkv). Returns 'ok' or 'fallback: <reason>'.
+    chapters = (first, last): keep only those chapters (1-based, inclusive), cut losslessly after ripping
+    (MakeMKV rips whole titles). If the cut fails, the whole title is saved at fallback_path.
     tracks = (the title's disc tracks from the scan, stream numbers to keep): only those audio and
     subtitle tracks are kept. Anything worth telling the person is appended to notes."""
     notes = notes if notes is not None else []
@@ -1054,6 +1073,31 @@ def rip_title(exe, disc_index, minlength, title_id, final_paths, on_line=None,
                 os.replace(trimmed, dest)
             else:
                 place(ripped, dest)
+
+        if chapters and not split_points:
+            first, last = chapters
+            try:
+                if not mkvmerge or not os.path.isfile(mkvmerge):
+                    raise RuntimeError("MKVToolNix (mkvmerge) isn't installed")
+                extract = find_mkvextract(mkvmerge)
+                if not extract:
+                    raise RuntimeError("mkvextract (part of MKVToolNix) wasn't found")
+                cut, start, end = chapter_cut(chapter_times(extract, ripped), first, last)
+                if on_line:
+                    to = _mkv_time(end)[:8] if end is not None else "the end"
+                    on_line("MSG", ["", "", "", f"Keeping chapters {first}-{last} ({_mkv_time(start)[:8]} to {to})"])
+                trimmed = os.path.join(dest_tmp, "chapters.mkv")
+                _run_mkvmerge([mkvmerge, "-o", trimmed, "--split", cut] + keep_args + [ripped], on_split_progress)
+                os.replace(trimmed, final_paths[0])
+                return "ok"
+            except Exception as e:
+                if not fallback_path:
+                    raise
+                try:
+                    save_whole(fallback_path)
+                except Exception:  # noqa: BLE001 - don't lose the rip over the track trimming
+                    place(ripped, fallback_path)
+                return f"fallback: {e}"
 
         if not split_points:
             save_whole(final_paths[0])
