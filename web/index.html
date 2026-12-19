@@ -261,7 +261,7 @@ table.lens tr.off td { color: var(--warn); }
 <body>
 <svg width="0" height="0" style="position:absolute">
   <symbol id="i-disc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/><path d="M12 2a10 10 0 0 1 10 10"/></symbol>
-  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></symbol>
+  <symbol id="i-eject" viewBox="0 0 24 24"><path d="M12 5 5 13h14z"/><path d="M5 18h14"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
   <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></symbol>
@@ -299,6 +299,7 @@ table.lens tr.off td { color: var(--warn); }
   <section class="card">
     <div class="card-h inline"><span class="step">1</span><h2>Disc</h2>
       <select class="input grow1" id="drive" title="Disc drive"></select>
+      <button class="btn icon" id="ejectBtn" title="Eject the disc (closes the preview and lets go of the disc first)"><svg class="i"><use href="#i-eject"/></svg></button>
       <button class="btn icon" id="refreshBtn" title="Look for drives again"><svg class="i"><use href="#i-refresh"/></svg></button>
       <button class="btn primary" id="scanBtn" style="min-width:130px"><svg class="i"><use href="#i-disc"/></svg>Scan disc</button>
     </div>
@@ -590,7 +591,7 @@ function renderTitles() {
   const sub = $("#pickSub");
   if (!B.titles.length) {
     sub.textContent = "";
-    box.innerHTML = B.scan_id && !B.busy
+    box.innerHTML = B.scan_id && B.scanned && !B.busy
       ? `<div class="empty"><div>${icon("disc")}<b>No titles found</b>Try lowering the minimum length in Settings, then scan again.</div></div>`
       : `<div class="empty"><div>${icon("disc")}<b>No disc scanned yet</b>Insert a disc and click <b style="display:inline">Scan disc</b>.</div></div>`;
     $("#playAllNote").hidden = $("#multiNote").hidden = true;
@@ -787,6 +788,7 @@ function renderDisc() {
   }
   $("#scanBtn").disabled = B.busy || !B.drives.length || !(B.tools || {}).makemkv;
   $("#refreshBtn").disabled = B.busy || !(B.tools || {}).makemkv;
+  $("#ejectBtn").disabled = B.busy || !B.drives.length;
 }
 
 /* Time left in the current step (ripping, cutting, copying...), from how fast its % has gone up.
@@ -1265,6 +1267,7 @@ async function poll() {
 function wire() {
   $("#scanBtn").onclick = async () => { await api.scan(+$("#drive").value, S.minlen); poll(); };
   $("#refreshBtn").onclick = async () => { await api.refresh_drives(); poll(); };
+  $("#ejectBtn").onclick = async () => { const r = await api.eject(+$("#drive").value); if (r && r.error) toast("error", r.error); poll(); };
   $("#drive").onchange = () => renderDisc();
   $("#settingsBtn").onclick = openSettings;
   $("#joinBtn").onclick = openJoin;

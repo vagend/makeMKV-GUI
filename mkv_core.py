@@ -157,6 +157,36 @@ def open_in_vlc(vlc, address):
     _vlc_proc = subprocess.Popen(args, **kwargs)
 
 
+def eject_disc(device=""):
+    """Open the drive's tray. device is what MakeMKV reported for the drive (e.g. 'D:' or '/dev/rdisk4').
+    Returns '' if it worked, or why not, in plain words."""
+    if IS_MAC:
+        r = subprocess.run(["/usr/bin/drutil", "eject"], capture_output=True, text=True)
+        if r.returncode == 0:
+            return ""
+        if device.startswith("/dev/"):
+            r = subprocess.run(["/usr/sbin/diskutil", "eject", device.replace("/dev/rdisk", "/dev/disk")],
+                               capture_output=True, text=True)
+            if r.returncode == 0:
+                return ""
+        return "macOS wouldn't eject the disc. Another app may still be using it: quit VLC or DVD Player and try again."
+    if sys.platform == "win32":
+        import ctypes
+        letter = (device or "")[:2]
+        if len(letter) != 2 or letter[1] != ":":
+            return "Couldn't tell which drive letter the disc is in."
+        mci = ctypes.windll.winmm.mciSendStringW
+        if mci(f"open {letter} type cdaudio alias mkvripdrive", None, 0, None) != 0:
+            return f"Windows couldn't open drive {letter}."
+        try:
+            if mci("set mkvripdrive door open", None, 0, None) != 0:
+                return f"Windows wouldn't open drive {letter}. Another program may still be using the disc."
+        finally:
+            mci("close mkvripdrive", None, 0, None)
+        return ""
+    return "Ejecting isn't supported here."
+
+
 def tool_in_app(path, kind):
     """On a Mac people pick MakeMKV.app or MKVToolNix.app; use the command-line tool inside it."""
     if path.endswith(".app") and os.path.isdir(path):

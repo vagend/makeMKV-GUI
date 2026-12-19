@@ -73,7 +73,15 @@ It was started in a regular Claude chat and is continued in Claude Code.
   episode. Tested with real mkvmerge on a 13-chapter test file. `split_file()` now also handles a split
   that makes one file (mkvmerge keeps the plain name then, no `-001`).
 
+- **Eject button** (beside the drive list): closes the preview's VLC, makes sure no MakeMKV of ours is
+  running, then `eject_disc()` opens the tray (Mac: `drutil eject`, then `diskutil eject`; Windows: winmm
+  MCI `set ... door open` on the drive letter) and clears the titles. The user's drive was hard to open
+  after the app had used it. Not tried on real hardware yet.
+
 ## Known small issues
+
+- The Mac "Check the app opens" step sometimes times out at 90 s on GitHub's runners (builds 38 and 39,
+  one Mac each); re-running the failed job passed both times.
 
 - Files cut with `parts:` (keep chapters, episodes by range) end with an empty chapter mark at their very end
   (the next chapter's start). Harmless; not fixed yet.

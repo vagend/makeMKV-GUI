@@ -195,6 +195,30 @@ class Api:
         core.save_settings(self._settings)
         return True
 
+    def eject(self, disc):
+        """Let go of the disc (a preview's VLC, anything of ours still reading it), then open the tray."""
+        if self._s["busy"]:
+            return {"error": "Wait until the current rip or task is finished, or press Stop, then eject."}
+        drive = next((d for d in self._s["drives"] if d["index"] == int(disc)), {})
+
+        def work():
+            self._set(status="Ejecting the disc...")
+            core.close_vlc()
+            core.request_stop()          # nothing should be running, but make sure MakeMKV isn't holding it
+            core.reset_stop()
+            problem = core.eject_disc(drive.get("path", ""))
+            if problem:
+                self._notice("error", problem)
+                self._set(status="Couldn't eject the disc")
+                return
+            with self._lock:             # the titles belonged to that disc
+                self._s.update(titles=[], play_all={}, scanned=None, scan_id=self._s["scan_id"] + 1, result=None,
+                               drives=[dict(d, disc="") if d is drive else d for d in self._s["drives"]],
+                               status="Ejected. Put in the next disc and click Scan disc.")
+        if not self._run("eject", work):
+            return {"error": "Something else is still running."}
+        return {"ok": True}
+
     def refresh_drives(self):
         exe = self._tools()["makemkv"]
         if not exe:
