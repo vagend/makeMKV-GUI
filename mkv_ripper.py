@@ -311,6 +311,9 @@ class Api:
         out = (req.get("out") or "").strip()
         if not out:
             return {"error": "Choose a folder to save to."}
+        problem = core.folder_problem(out)
+        if problem:
+            return {"error": problem}
         try:
             plan = self._plan(req)
         except ValueError as e:
@@ -472,6 +475,9 @@ class Api:
             return {"error": f"{name}.mkv is one of the files being joined. Pick another name."}
         if not force and os.path.exists(dest):
             return {"confirm": "overwrite", "files": [os.path.basename(dest)]}
+        problem = core.folder_problem(out)
+        if problem:
+            return {"error": problem}
         try:
             problem = core.join_problem(mkvmerge, files)
         except Exception as e:  # noqa: BLE001 - let mkvmerge decide if the check itself fails

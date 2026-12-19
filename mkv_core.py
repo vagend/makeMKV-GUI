@@ -1061,6 +1061,24 @@ def local_work_dir(out_dir, size_bytes=0):
     return root
 
 
+def folder_problem(folder):
+    """Plain-language reason the app can't save into folder (creating it if needed), or None if it can.
+    Checked before a rip starts, so a read-only folder fails at once instead of after the disc work."""
+    try:
+        os.makedirs(folder, exist_ok=True)
+        probe = tempfile.mkdtemp(prefix=".mkvrip_check_", dir=folder)
+        os.rmdir(probe)
+        return None
+    except PermissionError:
+        why = ("macOS won't let MKV Ripper write there. In Finder, choose the folder, then File > Get Info; "
+               "under Sharing & Permissions your account needs Read & Write. Or pick another folder."
+               if IS_MAC else "Windows won't let MKV Ripper write there. Pick another folder, "
+               "or check the folder's Security settings.")
+        return f"Can't save to {folder}: {why}"
+    except OSError as e:
+        return f"Can't save to {folder}: {e.strerror or e}"
+
+
 def _copy_with_progress(src, dst, on_progress=None):
     total = os.path.getsize(src) or 1
     done, last = 0, -1
