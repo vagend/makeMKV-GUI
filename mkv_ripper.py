@@ -375,6 +375,72 @@ class Api:
     def choose_folder(self, start=""):
         return self._dialog("folder", start)
 
+    # ---- joining MKV files ----
+    def choose_files(self, start=""):
+        """Pick one or more MKV files. Returns their details, like file_info."""
+        paths = self._dialog("mkv", start)
+        return self.file_info(paths) if isinstance(paths, list) else []
+
+    def file_info(self, paths):
+        """[{"path", "name", "size", "secs"}] for each file (secs is 0 if MKVToolNix isn't installed)."""
+        mkvmerge = self._tools()["mkvmerge"]
+        out = []
+        for p in paths or []:
+            try:
+                size = os.path.getsize(p)
+            except OSError:
+                continue
+            secs = core.media_duration(mkvmerge, p) if mkvmerge else 0
+            out.append({"path": p, "name": os.path.basename(p), "size": size, "secs": secs})
+        return out
+
+    def join(self, req, force=False):
+        """Join req["files"] (paths, in order) into <req["out"]>/<req["name"]>.mkv."""
+        mkvmerge = self._tools()["mkvmerge"]
+        if not mkvmerge:
+            return {"error": "Joining files needs MKVToolNix. Install it from Settings."}
+        files = [f for f in req.get("files") or [] if f]
+        if len(files) < 2:
+            return {"error": "Add at least two files to join."}
+        missing = [os.path.basename(f) for f in files if not os.path.isfile(f)]
+        if missing:
+            return {"error": "Can't find " + ", ".join(missing) + ". Was it moved or renamed?"}
+        name = (req.get("name") or "").strip()
+        if name.lower().endswith(".mkv"):
+            name = name[:-4].rstrip()
+        if not name:
+            return {"error": "Type a name for the joined file."}
+        bad = core.check_prefix(name)
+        if bad:
+            return {"error": f"The name can't contain {bad}"}
+        out = (req.get("out") or "").strip() or os.path.dirname(files[0])
+        dest = os.path.join(out, name + ".mkv")
+        if any(os.path.normcase(os.path.abspath(f)) == os.path.normcase(os.path.abspath(dest)) for f in files):
+            return {"error": f"{name}.mkv is one of the files being joined. Pick another name."}
+        if not force and os.path.exists(dest):
+            return {"confirm": "overwrite", "files": [os.path.basename(dest)]}
+        try:
+            problem = core.join_problem(mkvmerge, files)
+        except Exception as e:  # noqa: BLE001 - let mkvmerge decide if the check itself fails
+            self._logline(f"Couldn't compare the files' tracks first: {e}")
+            problem = ""
+        if problem:
+            return {"error": problem}
+
+        def work():
+            self._set(status=f"Joining {len(files)} files...", progress=0, result=None)
+            self._logline(f"--- Joining {len(files)} files into {dest}")
+            for f in files:
+                self._logline(f"  {f}")
+            core.join_files(mkvmerge, files, dest,
+                            lambda pct: self._set(progress=pct / 100, status=f"Joining {len(files)} files..."))
+            self._logline(f"Saved {dest}")
+            self._set(status=f"Done. Joined {len(files)} files into {name}.mkv.", progress=1,
+                      result={"done": 1, "notes": [], "out": out, "kind": "join", "file": name + ".mkv"})
+        if not self._run("join", work):
+            return {"error": "Something else is still running."}
+        return {"ok": True}
+
     def browse_tool(self, kind):
         path = self._dialog("exe", os.path.dirname((self._makemkv if kind == "makemkv" else self._mkvmerge) or ""))
         if path:
@@ -397,6 +463,11 @@ class Api:
             if kind == "folder":
                 typ = dlg.FOLDER if dlg else webview.FOLDER_DIALOG
                 res = self._window.create_file_dialog(typ, directory=start or "")
+            elif kind == "mkv":
+                typ = dlg.OPEN if dlg else webview.OPEN_DIALOG
+                res = self._window.create_file_dialog(typ, directory=start or "", allow_multiple=True,
+                                                      file_types=("MKV files (*.mkv)", "All files (*.*)"))
+                return [str(p) for p in (res or [])]
             else:
                 typ = dlg.OPEN if dlg else webview.OPEN_DIALOG
                 types = () if core.IS_MAC else ("Programs (*.exe)", "All files (*.*)")

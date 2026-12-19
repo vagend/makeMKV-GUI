@@ -838,9 +838,9 @@ def track_filter(disc, chosen, ripped):
     return args, missing
 
 
-def remux_tracks(mkvmerge, src, dst, args, on_progress=None):
-    """Copy src to dst keeping only some tracks (lossless)."""
-    proc = _popen([mkvmerge, "-o", dst] + args + [src])
+def _run_mkvmerge(args, on_progress=None):
+    """Run mkvmerge, reporting its % progress. Raises with its last lines if it fails."""
+    proc = _popen(args)
     tail = []
     for line in proc.stdout:
         line = line.strip()
@@ -850,8 +850,56 @@ def remux_tracks(mkvmerge, src, dst, args, on_progress=None):
         elif line:
             tail = (tail + [line])[-5:]
     proc.wait()
-    if proc.returncode >= 2:
+    if proc.returncode >= 2:  # mkvmerge: 0 ok, 1 warnings, 2 error
         raise RuntimeError("mkvmerge failed:\n" + "\n".join(tail))
+
+
+def remux_tracks(mkvmerge, src, dst, args, on_progress=None):
+    """Copy src to dst keeping only some tracks (lossless)."""
+    _run_mkvmerge([mkvmerge, "-o", dst] + args + [src], on_progress)
+
+
+# ---- joining files ----
+
+def _track_kinds(t):
+    return f"{t['type']} ({t['codec'] or 'unknown format'})"
+
+
+def join_problem(mkvmerge, sources):
+    """Why these files can't be joined end to end, in plain words, or '' if they look fine.
+    mkvmerge can only append a file whose tracks match the first file's (same kinds, same formats,
+    in the same order). It makes the final call; this just gives a clearer message first."""
+    first = file_tracks(mkvmerge, sources[0])
+    want = [_track_kinds(t) for t in first]
+    for src in sources[1:]:
+        have = [_track_kinds(t) for t in file_tracks(mkvmerge, src)]
+        if have != want:
+            name, ref = os.path.basename(src), os.path.basename(sources[0])
+            if len(have) != len(want):
+                return (f"{name} has {len(have)} tracks but {ref} has {len(want)}. Files can only be joined "
+                        "when they have the same video, audio and subtitle tracks.")
+            diff = next(i for i in range(len(want)) if have[i] != want[i])
+            return (f"Track {diff + 1} of {name} is {have[diff]}, but in {ref} it's {want[diff]}. Files can "
+                    "only be joined when their tracks match.")
+    return ""
+
+
+def join_files(mkvmerge, sources, dest, on_progress=None):
+    """Join MKV files end to end, in the order given, into dest. Lossless: nothing is re-encoded, so it
+    takes about as long as copying the files. Written under a hidden name beside dest, then renamed, so
+    a half-written file never shows up (e.g. in Plex)."""
+    folder = os.path.dirname(dest)
+    os.makedirs(folder, exist_ok=True)
+    tmp = os.path.join(folder, ".mkvjoin_" + os.path.basename(dest))
+    args = [mkvmerge, "-o", tmp, sources[0]]
+    for src in sources[1:]:
+        args += ["+", src]                       # "+": append to the previous file
+    try:
+        _run_mkvmerge(args, on_progress)
+        os.replace(tmp, dest)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 def build_names(prefix, start, count, ext=".mkv"):
