@@ -115,18 +115,30 @@ _vlc_proc = None            # the VLC that the last preview started
 
 def close_vlc():
     """Close the VLC that a preview started (not one the person opened themselves). It holds the disc,
-    so this runs before a scan or rip, and before the next preview opens."""
+    so this runs before a scan or rip, before the next preview opens, and when MKV Ripper closes.
+    On a Mac it asks VLC to quit (like VLC > Quit); anywhere, it's forced closed if still open after 3 s."""
     global _vlc_proc
     p, _vlc_proc = _vlc_proc, None
-    if p and p.poll() is None:
+    if not p or p.poll() is not None:
+        return
+    asked = False
+    if IS_MAC:
         try:
-            p.terminate()
-            p.wait(timeout=5)
+            import AppKit
+            app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(p.pid)
+            asked = bool(app and app.terminate())
+        except Exception:  # noqa: BLE001 - fall back to the signal below
+            asked = False
+    try:
+        if not asked:
+            p.terminate()          # Mac: asks VLC to quit; Windows: closes it
+        p.wait(timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        try:
+            p.kill()
+            p.wait(timeout=2)
         except (OSError, subprocess.TimeoutExpired):
-            try:
-                p.kill()
-            except OSError:
-                pass
+            pass
 
 
 def open_in_vlc(vlc, address):
@@ -134,11 +146,15 @@ def open_in_vlc(vlc, address):
     global _vlc_proc
     close_vlc()
     kwargs = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+    args = [vlc, address]
     if sys.platform == "win32":
         kwargs["creationflags"] = 0x00000008 | 0x00000200   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        # VLC's "one instance" setting would pass the video to an open VLC and exit, and then this
+        # preview's VLC couldn't be closed later
+        args = [vlc, "--no-one-instance", address]
     else:
         kwargs["start_new_session"] = True
-    _vlc_proc = subprocess.Popen([vlc, address], **kwargs)
+    _vlc_proc = subprocess.Popen(args, **kwargs)
 
 
 def tool_in_app(path, kind):

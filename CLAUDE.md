@@ -58,7 +58,12 @@ It was started in a regular Claude chat and is continued in Claude Code.
   number, which matches VLC's). Off while ripping or scanning (two readers would slow the rip a lot).
   DVDs only: Blu-rays are mostly copy-protected for VLC. If VLC is missing the app offers to install it
   (winget `VideoLAN.VLC`, Homebrew cask `vlc`, else the download page). Not tried with a real disc yet.
-  Each ▶ closes the VLC the previous preview opened (`close_vlc()`), and a scan or rip closes it too.
+  Each ▶ closes the VLC the previous preview opened (`close_vlc()`), and a scan, a rip or closing the app
+  closes it too: on a Mac via `NSRunningApplication.terminate()` (a proper Quit), else a signal; forced
+  after 3 s. On Windows VLC is started with `--no-one-instance` so it can't hand off and exit.
+- **Mac first click:** `_mac_first_click()` adds `acceptsFirstMouse:` to pywebview's `WebKitHost`, so a click
+  on the window while another app (e.g. VLC) is in front works at once; before, Rip needed extra clicks.
+  The smoke check line ends `first-click:True` on Macs. `startRip()` ignores clicks while one is pending.
 - **Episodes window fixes:** reopening a title set to split automatically crashed the window's setup, so
   nothing in it worked (no way to edit or undo the split); and "I'll enter the chapters" couldn't be chosen.
 - **Episodes by chapter range:** "I'll pick each episode's chapters" takes one entry per episode

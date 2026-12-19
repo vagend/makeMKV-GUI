@@ -779,7 +779,27 @@ def _dark_titlebar(window):
         pass
 
 
+def _mac_first_click():
+    """On a Mac, a click on a window that isn't in front (e.g. while VLC is) normally only brings it to the
+    front, so the Rip button needed a second click. Let the page take that first click too.
+    Returns True if it was set up (shown in the build's smoke check)."""
+    if not core.IS_MAC:
+        return False
+    try:
+        import objc
+        from webview.platforms import cocoa
+
+        def acceptsFirstMouse_(self, event):
+            return True
+        objc.classAddMethods(cocoa.BrowserView.WebKitHost, [
+            objc.selector(acceptsFirstMouse_, selector=b"acceptsFirstMouse:", signature=b"Z@:@")])
+        return True
+    except Exception:  # noqa: BLE001 - without it, the first click only brings the window to the front
+        return False
+
+
 def main():
+    first_click = _mac_first_click()
     try:
         import webview
     except ImportError:
@@ -799,6 +819,7 @@ def main():
         except Exception:  # noqa: BLE001
             pass
         core.request_stop()   # don't leave MakeMKV ripping (and the disc spinning) after the app closes
+        core.close_vlc()      # nor a preview's VLC
     window.events.closing += on_closing
     window.events.shown += lambda: _dark_titlebar(window)
 
@@ -816,6 +837,8 @@ def main():
                 result = f"{result} / http-status:{e.code}"
             except Exception as e:  # noqa: BLE001
                 result = f"{result} / https-error:{e}"
+            if core.IS_MAC:
+                result = f"{result} / first-click:{first_click}"
             with open(smoke, "w", encoding="utf-8") as f:
                 f.write(str(result))
             window.destroy()

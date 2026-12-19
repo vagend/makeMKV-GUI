@@ -1030,8 +1030,12 @@ function installTool(pkg) {
     "Continue", async () => { await api.install_tool(pkg); poll(); });
 }
 
+let ripStarting = false;           // ignore extra clicks while the first one is being answered
 async function startRip(force = false) {
-  const r = await api.rip(request(), force);
+  if (ripStarting) return;
+  ripStarting = true;
+  let r;
+  try { r = await api.rip(request(), force); } finally { ripStarting = false; }
   if (r.error) return toast("error", r.error);
   if (r.confirm === "overwrite")
     return confirmBox("Replace existing files?", `These files are already in the folder and will be replaced:<div class="filelist">${r.files.map(esc).join("<br>")}</div>`,
