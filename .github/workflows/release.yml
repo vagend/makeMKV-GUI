@@ -1,11 +1,12 @@
-# Builds MKV Ripper for Windows (MKVRipper.exe + installer) and Mac (Apple Silicon and Intel) every time
-# you push to main and puts them on the repo's Releases page as the latest release.
+# Builds MKV Ripper for Windows (MKVRipper.exe + installer) and Mac (Apple Silicon and Intel) on every push.
+# Pushes to main also put them on the repo's Releases page as the latest release; other branches only build
+# (the apps can be downloaded from the run's page for 3 days).
 # The app checks that release's build number to update itself.
 name: Build MKV Ripper
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]     # every branch builds; only main publishes (see the release job)
     paths-ignore: ["**.md", ".gitignore", "LICENSE", "docs/**"]
   workflow_dispatch:   # lets you start a build from the Actions tab
 
@@ -13,7 +14,7 @@ permissions:
   contents: write      # needed to publish the release
 
 concurrency:
-  group: build
+  group: build-${{ github.ref }}   # a newer push replaces an older build of the same branch, not other branches
   cancel-in-progress: true
 
 jobs:
