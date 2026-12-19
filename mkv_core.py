@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.error
 import urllib.request
 
@@ -586,6 +587,7 @@ def split_file(mkvmerge, src, points, work_dir, on_progress=None, extra_args=())
         elif line:
             tail = (tail + [line])[-5:]
     proc.wait()
+    check_stop()
     if proc.returncode >= 2:  # mkvmerge: 0 ok, 1 warnings, 2 error
         raise RuntimeError("mkvmerge failed:\n" + "\n".join(tail))
     return sorted(os.path.join(work_dir, f) for f in os.listdir(work_dir)
@@ -606,12 +608,57 @@ def parse_robot_line(line):
     return kind, fields
 
 
+# ---- Stop: ends a rip or join part-way ----
+class Stopped(BaseException):
+    """The person pressed Stop. A BaseException, so the 'save the whole title anyway' fallbacks
+    (which catch Exception) don't catch it; the clean-up in finally blocks still runs."""
+
+
+_stop = threading.Event()
+_procs = []                 # MakeMKV / MKVToolNix processes started since the last reset_stop()
+_procs_lock = threading.Lock()
+
+
+def reset_stop():
+    """Call when a new rip or join starts."""
+    _stop.clear()
+    with _procs_lock:
+        _procs[:] = [p for p in _procs if p.poll() is None]
+
+
+def request_stop():
+    """Stop at once: end any running MakeMKV or MKVToolNix process; the work in progress then raises Stopped."""
+    _stop.set()
+    with _procs_lock:
+        running = [p for p in _procs if p.poll() is None]
+    for p in running:
+        try:
+            p.kill()
+        except OSError:
+            pass
+
+
+def stop_requested():
+    return _stop.is_set()
+
+
+def check_stop():
+    if _stop.is_set():
+        raise Stopped()
+
+
 def _popen(args):
+    check_stop()
     kwargs = dict(stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                   text=True, encoding="utf-8", errors="replace", bufsize=1)
     if sys.platform == "win32":
         kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW: no console flashing
-    return subprocess.Popen(args, **kwargs)
+    proc = subprocess.Popen(args, **kwargs)
+    with _procs_lock:
+        _procs[:] = [p for p in _procs if p.poll() is None] + [proc]
+    if _stop.is_set():          # Stop pressed while it was starting
+        proc.kill()
+    return proc
 
 
 def run_robot(args, on_line=None):
@@ -626,6 +673,7 @@ def run_robot(args, on_line=None):
         if on_line:
             on_line(kind, fields)
     proc.wait()
+    check_stop()
     return proc.returncode, lines
 
 
@@ -939,6 +987,7 @@ def _run_mkvmerge(args, on_progress=None):
         elif line:
             tail = (tail + [line])[-5:]
     proc.wait()
+    check_stop()
     if proc.returncode >= 2:  # mkvmerge: 0 ok, 1 warnings, 2 error
         raise RuntimeError("mkvmerge failed:\n" + "\n".join(tail))
 
@@ -1084,6 +1133,7 @@ def _copy_with_progress(src, dst, on_progress=None):
     done, last = 0, -1
     with open(src, "rb") as f, open(dst, "wb") as g:
         while True:
+            check_stop()
             chunk = f.read(8 * 1024 * 1024)
             if not chunk:
                 break
@@ -1121,6 +1171,7 @@ def rip_title(exe, disc_index, minlength, title_id, final_paths, on_line=None,
 
     def place(src, dest):
         """Move a finished file into place; across drives, copy it into the save folder first."""
+        check_stop()
         if not local:
             os.replace(src, dest)
             return
@@ -1157,6 +1208,7 @@ def rip_title(exe, disc_index, minlength, title_id, final_paths, on_line=None,
 
         def save_whole(dest):
             """Save the rip as one file, keeping only the chosen tracks."""
+            check_stop()
             if keep_args:                      # read the local rip, write the trimmed file to the save folder
                 trimmed = os.path.join(dest_tmp, "tracks.mkv")
                 remux_tracks(mkvmerge, ripped, trimmed, keep_args, on_split_progress)

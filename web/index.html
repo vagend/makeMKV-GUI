@@ -341,6 +341,7 @@ table.lens tr.off td { color: var(--warn); }
     <div class="bar" id="bar"><i></i></div>
     <div class="st" id="status">Ready</div>
   </div>
+  <button class="btn sm" id="stopBtn" hidden title="Stop now. Files that already finished are kept; the one in progress is deleted.">Stop</button>
   <button class="btn ghost sm" id="logBtn" title="Show what MakeMKV is doing"><svg class="i" style="width:16px;height:16px"><use href="#i-terminal"/></svg>Details</button>
 </footer>
 
@@ -755,6 +756,9 @@ function renderFooter() {
     : (!working && B.result ? "100%" : "0%");
   const pct = working && B.progress != null ? ` <b>${Math.round(B.progress * 100)}%</b>` : "";
   $("#status").innerHTML = esc(B.status || "Ready") + pct;
+  const stop = $("#stopBtn");
+  stop.hidden = !(B.busy && (B.task === "rip" || B.task === "join"));
+  if (stop.hidden) stop.disabled = false;
 }
 
 function renderAll() { renderHeader(); renderDisc(); renderNaming(); renderTitles(); renderFooter(); }
@@ -1215,6 +1219,11 @@ function wire() {
   $("#out").oninput = e => { S.out = e.target.value; persist(); };
   $("#browseOut").onclick = async () => { const p = await api.choose_folder(S.out); if (p) { S.out = p; $("#out").value = p; persist(); } };
   $("#ripBtn").onclick = () => startRip(false);
+  $("#stopBtn").onclick = () => {
+    const what = B.task === "join" ? "joining the files" : "ripping";
+    confirmBox("Stop now?", `<p style="margin:0">MKV Ripper will stop ${what} straight away. The file it's working on is deleted; files that already finished are kept.</p>`,
+      "Stop", async () => { $("#stopBtn").disabled = true; await api.stop(); poll(); });
+  };
   $("#logBtn").onclick = () => { const l = $("#logbox"); l.hidden = !l.hidden; if (!l.hidden) l.scrollTop = l.scrollHeight; };
 }
 

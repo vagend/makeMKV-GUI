@@ -97,10 +97,15 @@ class Api:
             if self._s["busy"]:
                 return False
             self._s.update(busy=True, task=task, progress=None)
+        core.reset_stop()
 
         def go():
             try:
                 fn()
+            except core.Stopped:
+                self._logline("Stopped.")
+                self._set(status="Stopped")
+                self._notice("info", "Stopped. The half-finished file was deleted.")
             except Exception as e:  # noqa: BLE001 - shown to the user
                 self._logline(traceback.format_exc())
                 self._notice("error", str(e))
@@ -351,54 +356,66 @@ class Api:
                     os.makedirs(os.path.dirname(p), exist_ok=True)
             done, notes = 0, []
             self._set(result=None)
-            for n, (tid, paths, pts, fallback) in enumerate(plan, 1):
-                lab = by_id[tid]["label"] if tid in by_id else str(tid)
-                names = os.path.basename(paths[0]) + (f" … {os.path.basename(paths[-1])}" if len(paths) > 1 else "")
-                self._set(status=f"Ripping title {lab} ({n} of {len(plan)})", progress=0)
-                self._logline(f"--- Title {lab} -> {names}")
-                if isinstance(pts, dict):
-                    self._logline(f"Will split into {pts['episodes']} episodes; you'll check the lengths before it splits")
-                elif pts:
-                    self._logline(f"Will split before chapters {','.join(map(str, pts))}")
-                rg = ranges.get(tid)
-                if rg:
-                    self._logline(f"Will keep chapters {rg[0]}-{rg[1]}")
-                    base, ext = os.path.splitext(paths[0])
-                    fallback = f"{base} (whole title){ext}"
-                tnotes = []
-                tr = None
-                if tid in chosen_tracks and by_id.get(tid, {}).get("tracks"):
-                    tr = (by_id[tid]["tracks"], chosen_tracks[tid])
-                result = core.rip_title(exe, disc, minlen, tid, paths, self._robot, mkvmerge=mkvmerge,
-                                        tracks=tr, notes=tnotes, size_bytes=by_id.get(tid, {}).get("bytes", 0),
-                                        on_copy_progress=lambda pct, lab=lab: self._set(
-                                            progress=pct / 100, status=f"Copying title {lab} to the save folder..."),
-                                        split_points=pts, fallback_path=fallback, chapters=rg,
-                                        on_review=lambda times, total, p, n, lab=lab, names=paths: self._ask_review(
-                                            lab, times, total, p, n, [os.path.basename(x) for x in names]),
-                                        on_split_progress=lambda pct, lab=lab, rg=rg: self._set(
-                                            progress=pct / 100, status=(f"Keeping chapters {rg[0]}-{rg[1]} of title {lab}..."
-                                                                        if rg else f"Splitting title {lab}...")))
-                for t in tnotes:
-                    self._logline(f"Title {lab}: {t}")
-                    notes.append(f"Title {lab}: {t}")
-                if result == "whole":
-                    self._logline(f"Title {lab} kept as one file: {os.path.basename(fallback)}")
-                    done += 1
-                elif result.startswith("fallback") and rg:
-                    msg = (f"Title {lab}: couldn't keep just chapters {rg[0]}-{rg[1]} ({result.split(': ', 1)[1]}), "
-                           f"so the whole title was saved as {os.path.basename(fallback)}")
-                    self._logline(msg)
-                    notes.append(msg)
-                    done += 1
-                elif result.startswith("fallback"):
-                    msg = (f"Title {lab} couldn't be split ({result.split(': ', 1)[1]}), so it was saved as one "
-                           f"file: {os.path.basename(fallback)}")
-                    self._logline(msg)
-                    notes.append(msg)
-                    done += 1
-                else:
-                    done += len(paths)
+
+            def rip_all():
+                nonlocal done
+                for n, (tid, paths, pts, fallback) in enumerate(plan, 1):
+                    lab = by_id[tid]["label"] if tid in by_id else str(tid)
+                    names = os.path.basename(paths[0]) + (f" … {os.path.basename(paths[-1])}" if len(paths) > 1 else "")
+                    self._set(status=f"Ripping title {lab} ({n} of {len(plan)})", progress=0)
+                    self._logline(f"--- Title {lab} -> {names}")
+                    if isinstance(pts, dict):
+                        self._logline(f"Will split into {pts['episodes']} episodes; you'll check the lengths before it splits")
+                    elif pts:
+                        self._logline(f"Will split before chapters {','.join(map(str, pts))}")
+                    rg = ranges.get(tid)
+                    if rg:
+                        self._logline(f"Will keep chapters {rg[0]}-{rg[1]}")
+                        base, ext = os.path.splitext(paths[0])
+                        fallback = f"{base} (whole title){ext}"
+                    tnotes = []
+                    tr = None
+                    if tid in chosen_tracks and by_id.get(tid, {}).get("tracks"):
+                        tr = (by_id[tid]["tracks"], chosen_tracks[tid])
+                    result = core.rip_title(exe, disc, minlen, tid, paths, self._robot, mkvmerge=mkvmerge,
+                                            tracks=tr, notes=tnotes, size_bytes=by_id.get(tid, {}).get("bytes", 0),
+                                            on_copy_progress=lambda pct, lab=lab: self._set(
+                                                progress=pct / 100, status=f"Copying title {lab} to the save folder..."),
+                                            split_points=pts, fallback_path=fallback, chapters=rg,
+                                            on_review=lambda times, total, p, n, lab=lab, names=paths: self._ask_review(
+                                                lab, times, total, p, n, [os.path.basename(x) for x in names]),
+                                            on_split_progress=lambda pct, lab=lab, rg=rg: self._set(
+                                                progress=pct / 100, status=(f"Keeping chapters {rg[0]}-{rg[1]} of title {lab}..."
+                                                                            if rg else f"Splitting title {lab}...")))
+                    for t in tnotes:
+                        self._logline(f"Title {lab}: {t}")
+                        notes.append(f"Title {lab}: {t}")
+                    if result == "whole":
+                        self._logline(f"Title {lab} kept as one file: {os.path.basename(fallback)}")
+                        done += 1
+                    elif result.startswith("fallback") and rg:
+                        msg = (f"Title {lab}: couldn't keep just chapters {rg[0]}-{rg[1]} ({result.split(': ', 1)[1]}), "
+                               f"so the whole title was saved as {os.path.basename(fallback)}")
+                        self._logline(msg)
+                        notes.append(msg)
+                        done += 1
+                    elif result.startswith("fallback"):
+                        msg = (f"Title {lab} couldn't be split ({result.split(': ', 1)[1]}), so it was saved as one "
+                               f"file: {os.path.basename(fallback)}")
+                        self._logline(msg)
+                        notes.append(msg)
+                        done += 1
+                    else:
+                        done += len(paths)
+            try:
+                rip_all()
+            except core.Stopped:
+                files = f"{done} finished file{'s' if done != 1 else ''}"
+                self._logline(f"Stopped. Kept {files}." if done else "Stopped.")
+                self._set(status=f"Stopped. Kept {files}." if done else "Stopped")
+                self._notice("info", "Stopped. The half-finished file was deleted." +
+                             (f" The {files} {'were' if done != 1 else 'was'} kept." if done else ""))
+                return
             self._set(status=f"Done. Saved {done} file{'s' if done != 1 else ''}.", progress=1,
                       result={"done": done, "notes": notes, "out": out})
         if not self._run("rip", work):
@@ -413,11 +430,24 @@ class Api:
                           "episodes": episodes, "names": names},
                   status=f"Check the episode lengths for title {label}", progress=None)
         self._review_event.wait()
+        if core.stop_requested():
+            self._set(review=None)
+            raise core.Stopped()
         ans = self._review_answer
         self._set(review=None, status=f"Splitting title {label}...")
         if ans == "whole":
             return "whole"
         return ans
+
+    def stop(self):
+        """From the page's Stop button: end the current rip or join. Files already finished are kept;
+        the one in progress is deleted (rip_title and join_files clean up their own temporary files)."""
+        if not self._s["busy"] or self._s["task"] not in ("rip", "join"):
+            return False
+        self._set(status="Stopping…", progress=None)
+        core.request_stop()
+        self._review_event.set()          # in case it's waiting on "Check the episodes"
+        return True
 
     def review_answer(self, answer):
         """From the page: {"pts": [7, 13]} to split there, or {"whole": true} to keep one file."""
@@ -731,6 +761,7 @@ def main():
             api.save_settings({"window": {"w": window.width, "h": window.height}})
         except Exception:  # noqa: BLE001
             pass
+        core.request_stop()   # don't leave MakeMKV ripping (and the disc spinning) after the app closes
     window.events.closing += on_closing
     window.events.shown += lambda: _dark_titlebar(window)
 
