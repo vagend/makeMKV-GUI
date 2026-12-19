@@ -745,6 +745,24 @@ function renderDisc() {
   $("#refreshBtn").disabled = B.busy || !(B.tools || {}).makemkv;
 }
 
+/* Time left in the current step (ripping, cutting, copying...), from how fast its % has gone up.
+   The clock starts when the % first moves, so the disc's setup time doesn't skew it. */
+let eta = null;
+function timeLeft() {
+  const p = B.progress;
+  if (!B.busy || p == null) { eta = null; return ""; }
+  const now = Date.now();
+  if (!eta || eta.status !== B.status || p < eta.last - 0.001) eta = { status: B.status, p0: p, t0: null, last: p };
+  eta.last = p;
+  if (eta.t0 == null) { if (p > eta.p0) { eta.t0 = now; eta.p0 = p; } return ""; }
+  const secs = (now - eta.t0) / 1000, done = p - eta.p0;
+  if (secs < 15 || done < 0.01 || p >= 1) return "";
+  const left = secs * (1 - p) / done;
+  if (left < 60) return " · less than a minute left";
+  const m = Math.round(left / 60);
+  return m < 60 ? ` · about ${m} min left` : ` · about ${Math.floor(m / 60)} h ${m % 60} min left`;
+}
+
 function renderFooter() {
   const n = request().titles.reduce((a, r) => a + (r.how === "whole" ? 1 : r.how === "split" ? (r.auto ? r.eps : r.pts.length + 1) : 1), 0);
   $("#ripBtn span").textContent = B.busy && B.task === "rip" ? "Ripping…" : n ? `Rip ${n} file${n === 1 ? "" : "s"}` : "Rip";
@@ -755,7 +773,7 @@ function renderFooter() {
   bar.querySelector("i").style.width = working && B.progress != null ? `${Math.round(B.progress * 100)}%`
     : (!working && B.result ? "100%" : "0%");
   const pct = working && B.progress != null ? ` <b>${Math.round(B.progress * 100)}%</b>` : "";
-  $("#status").innerHTML = esc(B.status || "Ready") + pct;
+  $("#status").innerHTML = esc(B.status || "Ready") + pct + esc(timeLeft());
   const stop = $("#stopBtn");
   stop.hidden = !(B.busy && (B.task === "rip" || B.task === "join"));
   if (stop.hidden) stop.disabled = false;
