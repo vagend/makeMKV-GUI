@@ -27,7 +27,11 @@ It was started in a regular Claude chat and is continued in Claude Code.
 
 - **Releases:** every push to `main` that isn't docs-only publishes a new release, and installed copies
   offer it as an update. (The workflow skips `**.md`, `.gitignore`, `LICENSE` and `docs/**`.)
-  Work on a branch and ask the user before merging. Branch pushes build but don't publish.
+  Work on a branch and ask the user before merging. Pushing a branch does NOT build it: to build one
+  without publishing, start the workflow by hand (Actions > Build MKV Ripper > Run workflow, pick the branch);
+  the release step only runs on `main`. Each run, including these, uses up a build number.
+- **Commit email:** this repo uses `vagend <vagend@users.noreply.github.com>` (set in the repo's git config);
+  GitHub rejects pushes that carry the user's private email.
 - **Movie folders:** movies save flat in the chosen folder by default (`Movie (Year).mkv`). The per-movie
   folder is an option and stays off by default. Don't change this to match Plex's advice.
 - **No Python or command line for users:** the app installs and updates its own tools (MakeMKV,
