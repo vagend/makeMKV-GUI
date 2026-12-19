@@ -1002,7 +1002,7 @@ def build_multi_name(prefix, first, last, ext=".mkv"):
     return f"{prefix}{first}-E{pad}{last}{ext}"
 
 
-def build_movie_names(movie, count, ext=".mkv", folder=True):
+def build_movie_names(movie, count, ext=".mkv", folder=False):
     """First checked title is the movie; any others are extras. Paths are relative to the output folder.
     folder=True:  '<movie>/<movie>.mkv', '<movie>/Extra 1-other.mkv', ...
     folder=False: '<movie>.mkv', '<movie> - Extra 1-other.mkv', ... straight in the output folder."""
