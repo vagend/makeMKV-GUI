@@ -27,9 +27,10 @@ It was started in a regular Claude chat and is continued in Claude Code.
 
 - **Releases:** every push to `main` that isn't docs-only publishes a new release, and installed copies
   offer it as an update. (The workflow skips `**.md`, `.gitignore`, `LICENSE` and `docs/**`.)
-  Work on a branch and ask the user before merging. Pushing a branch does NOT build it: to build one
-  without publishing, start the workflow by hand (Actions > Build MKV Ripper > Run workflow, pick the branch);
-  the release step only runs on `main`. Each run, including these, uses up a build number.
+  Work on a branch and ask the user before merging. Pushing a branch builds the Windows and Mac apps
+  but doesn't publish them (the release job only runs on `main`); the built apps can be downloaded from the
+  run's page for 3 days. Every run, branch builds included, uses up a build number. (Branch builds came in
+  with `feature/keep-chapters`; on branches made from an older `main`, start the workflow by hand.)
 - **Commit email:** this repo uses `vagend <vagend@users.noreply.github.com>` (set in the repo's git config);
   GitHub rejects pushes that carry the user's private email.
 - **Movie folders:** movies save flat in the chosen folder by default (`Movie (Year).mkv`). The per-movie
