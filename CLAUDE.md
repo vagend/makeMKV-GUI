@@ -14,7 +14,7 @@ It was started in a regular Claude chat and is continued in Claude Code.
   .dmg/.zip), runs smoke checks, and publishes the `latest` release titled with the build number.
 - `MKVRipper.spec`, `packaging/`: PyInstaller, Inno Setup and .dmg layout.
 
-## Status (as of 2026-12-18)
+## Status (as of 2026-12-19)
 
 - Build 28 is the current release; everything is on `main`.
 - Confirmed with real discs: splitting episodes on Windows; a movie ripped on a Mac to a network drive.
@@ -22,6 +22,31 @@ It was started in a regular Claude chat and is continued in Claude Code.
   1. The saved file keeps only the audio/subtitle tracks that were ticked.
   2. Details shows "Ripping to this computer first" when saving to a network drive.
   3. Saving from Windows to a network drive.
+
+## Waiting on `feature/keep-chapters` (not merged yet; ask before merging)
+
+Everything below is on the branch `feature/keep-chapters`, which built and passed as build 30. Merging it
+publishes all of it as one release.
+- **Close buttons:** every non-modal window has a corner ✕; Audio & subtitles Cancel works. The mid-rip
+  "Check the episodes" window deliberately has no ✕.
+- **Join files** (top-bar button): pick MKVs, order them (drag or ↑/↓), name the result; mkvmerge appends
+  them with no re-encode. `join_problem()` refuses files whose tracks don't match.
+- **Keep chapters:** click a title's chapter count to keep only chapters a–b. MakeMKV still rips the whole
+  title (it can't rip part of one); mkvmerge `--split parts:` then cuts the range. If the cut fails, the whole
+  title is saved as `<name> (whole title).mkv`. Tested with a real DVD (Mickey's Magical Christmas, title 1,
+  chapters 9–11 = Mickey's Christmas Carol): about 44 s disc setup, 8¾ min rip, 1¾ min cut.
+- **Updates and versions:** top-bar chips show `MKV Ripper build N`, MakeMKV and MKVToolNix versions.
+  The app checks for a new build at startup and opens an update window (list of changes from the GitHub
+  compare API, Update and restart / Not now / Skip this build). Builds stamp `APP_COMMIT`; releases upload
+  `COMMIT.txt`. The change list only works for copies built from this code onward.
+- **Workflow:** every branch push builds; only `main` publishes; concurrency is per branch.
+- Not tested: a Mac, keep-chapters to a network drive, the real pywebview file picker, the update flow in a
+  built app.
+
+## Testing needs this PC
+
+Real-disc tests need the Windows PC with the DVD drive (D:) and the network share (Z:\plex_movie).
+A cloud session can edit code, push branches and read build results, but can't rip discs or reach Z:.
 
 ## Rules
 
