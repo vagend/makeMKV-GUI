@@ -16,32 +16,45 @@ It was started in a regular Claude chat and is continued in Claude Code.
 
 ## Status (as of 2026-12-19)
 
-- Build 28 is the current release; everything is on `main`.
-- Confirmed with real discs: splitting episodes on Windows; a movie ripped on a Mac to a network drive.
+- Everything is on `main`; the release built from the merge of `feature/keep-chapters-cstrzt` (build 35
+  or the next number) is the current one. The user is the only known user.
+- Confirmed with real discs: splitting episodes on Windows; a movie ripped on a Mac to a network drive;
+  keep chapters on Windows (Mickey's Magical Christmas, title 1, chapters 9–11) and on an Apple Silicon Mac
+  (3 chapters of title 1, one file that plays in VLC); Stop during a real rip on the Mac.
 - Not confirmed yet:
   1. The saved file keeps only the audio/subtitle tracks that were ticked.
   2. Details shows "Ripping to this computer first" when saving to a network drive.
   3. Saving from Windows to a network drive.
+  4. Keep chapters to a network drive; the update window and change list in an installed app (the first
+     real test is updating to this release); the time-left estimate on a real rip.
 
-## Waiting on `feature/keep-chapters` (not merged yet; ask before merging)
+## What's in the current release (new since build 28)
 
-Everything below is on the branch `feature/keep-chapters`, which built and passed as build 30. Merging it
-publishes all of it as one release.
 - **Close buttons:** every non-modal window has a corner ✕; Audio & subtitles Cancel works. The mid-rip
   "Check the episodes" window deliberately has no ✕.
 - **Join files** (top-bar button): pick MKVs, order them (drag or ↑/↓), name the result; mkvmerge appends
   them with no re-encode. `join_problem()` refuses files whose tracks don't match.
 - **Keep chapters:** click a title's chapter count to keep only chapters a–b. MakeMKV still rips the whole
   title (it can't rip part of one); mkvmerge `--split parts:` then cuts the range. If the cut fails, the whole
-  title is saved as `<name> (whole title).mkv`. Tested with a real DVD (Mickey's Magical Christmas, title 1,
-  chapters 9–11 = Mickey's Christmas Carol): about 44 s disc setup, 8¾ min rip, 1¾ min cut.
+  title is saved as `<name> (whole title).mkv`. Windows test: about 44 s disc setup, 8¾ min rip, 1¾ min cut.
 - **Updates and versions:** top-bar chips show `MKV Ripper build N`, MakeMKV and MKVToolNix versions.
   The app checks for a new build at startup and opens an update window (list of changes from the GitHub
   compare API, Update and restart / Not now / Skip this build). Builds stamp `APP_COMMIT`; releases upload
   `COMMIT.txt`. The change list only works for copies built from this code onward.
+- **Stop:** a Stop button (with a confirm) beside the progress bar during a rip or join. `request_stop()`
+  kills the running MakeMKV/mkvmerge; work raises `Stopped` (a BaseException, so the "save the whole title"
+  fallbacks don't catch it) and the temp folders are removed. Closing the window also calls `request_stop()`:
+  before, makemkvcon kept ripping after the app quit and held the drive on the Mac.
+- **Time left:** the status line shows "about N min left" for the current step, worked out in the page.
+- **Save folder check:** `folder_problem()` stops a rip or join at once if the save folder can't be
+  written to (seen on a Mac with a `~/tmp` the user couldn't write to).
+- Movies save flat if the `movie_folder` setting is missing (the old fallback was the per-movie folder).
 - **Workflow:** every branch push builds; only `main` publishes; concurrency is per branch.
-- Not tested: a Mac, keep-chapters to a network drive, the real pywebview file picker, the update flow in a
-  built app.
+
+## Ideas not started
+
+- Open a title or chapter in VLC to preview it before ripping.
+- Combine picks from several titles into one file; Blu-ray chapter times; Stop for a disc scan.
 
 ## Testing needs this PC
 
