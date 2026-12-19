@@ -110,14 +110,35 @@ def vlc_dvd_address(root, title_no, chapter=None):
     return f"dvd://{path}#{int(title_no)}" + (f":{int(chapter)}" if chapter else "")
 
 
+_vlc_proc = None            # the VLC that the last preview started
+
+
+def close_vlc():
+    """Close the VLC that a preview started (not one the person opened themselves). It holds the disc,
+    so this runs before a scan or rip, and before the next preview opens."""
+    global _vlc_proc
+    p, _vlc_proc = _vlc_proc, None
+    if p and p.poll() is None:
+        try:
+            p.terminate()
+            p.wait(timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            try:
+                p.kill()
+            except OSError:
+                pass
+
+
 def open_in_vlc(vlc, address):
-    """Start VLC on its own; it isn't stopped when a rip is stopped or MKV Ripper closes."""
+    """Play address in VLC, closing the VLC the previous preview opened, so there's only ever one."""
+    global _vlc_proc
+    close_vlc()
     kwargs = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
     if sys.platform == "win32":
         kwargs["creationflags"] = 0x00000008 | 0x00000200   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
     else:
         kwargs["start_new_session"] = True
-    subprocess.Popen([vlc, address], **kwargs)
+    _vlc_proc = subprocess.Popen([vlc, address], **kwargs)
 
 
 def tool_in_app(path, kind):
@@ -579,6 +600,19 @@ def chapter_cut(times, first, last):
     return f"parts:{_mkv_time(start)}-{_mkv_time(end) if end is not None else ''}", start, end
 
 
+def ranges_cut(times, ranges):
+    """mkvmerge --split value that makes one file per chapter range, e.g. [(9, 9), (10, 10), (11, 11)] makes three
+    files and leaves the other chapters out. Ranges must be in order and not overlap."""
+    parts, last_end = [], -1
+    for first, last in ranges:
+        value, start, end = chapter_cut(times, first, last)
+        if start < last_end:
+            raise RuntimeError("the episodes' chapters overlap")
+        parts.append(value[len("parts:"):])
+        last_end = end if end is not None else float("inf")
+    return "parts:" + ",".join(parts)
+
+
 def parse_split_points(text, chapters=None):
     """'6, 11' -> [6, 11]. Each number is a chapter where a NEW episode starts."""
     text = text.strip()
@@ -608,11 +642,12 @@ def guess_split_points(chapters, episodes):
 
 
 def split_file(mkvmerge, src, points, work_dir, on_progress=None, extra_args=()):
-    """Split src before the given chapters (lossless). extra_args (e.g. which tracks to keep) go in the
-    same pass. Returns the part files in order."""
+    """Split src before the given chapters (lossless), or by a ready-made --split value (a string, e.g. from
+    ranges_cut). extra_args (e.g. which tracks to keep) go in the same pass. Returns the part files in order."""
     os.makedirs(work_dir, exist_ok=True)
     out = os.path.join(work_dir, "part.mkv")
-    args = [mkvmerge, "-o", out, "--split", "chapters:" + ",".join(map(str, points))] + list(extra_args) + [src]
+    value = points if isinstance(points, str) else "chapters:" + ",".join(map(str, points))
+    args = [mkvmerge, "-o", out, "--split", value] + list(extra_args) + [src]
     proc = _popen(args)
     tail = []
     for line in proc.stdout:
@@ -626,8 +661,11 @@ def split_file(mkvmerge, src, points, work_dir, on_progress=None, extra_args=())
     check_stop()
     if proc.returncode >= 2:  # mkvmerge: 0 ok, 1 warnings, 2 error
         raise RuntimeError("mkvmerge failed:\n" + "\n".join(tail))
-    return sorted(os.path.join(work_dir, f) for f in os.listdir(work_dir)
-                  if f.startswith("part-") and f.lower().endswith(".mkv"))
+    parts = sorted(os.path.join(work_dir, f) for f in os.listdir(work_dir)
+                   if f.startswith("part-") and f.lower().endswith(".mkv"))
+    if not parts and os.path.isfile(out):        # a split that makes only one file keeps the plain name
+        parts = [out]
+    return parts
 
 
 def parse_robot_line(line):
@@ -1284,7 +1322,17 @@ def rip_title(exe, disc_index, minlength, title_id, final_paths, on_line=None,
         try:
             if not mkvmerge or not os.path.isfile(mkvmerge):
                 raise RuntimeError("MKVToolNix (mkvmerge) isn't installed")
-            if isinstance(split_points, dict):
+            if isinstance(split_points, dict) and split_points.get("ranges"):
+                # {"ranges": [[first, last], ...]}: one episode per chapter range; chapters not listed are left out
+                extract = find_mkvextract(mkvmerge)
+                if not extract:
+                    raise RuntimeError("mkvextract (part of MKVToolNix) wasn't found")
+                ranges = [tuple(r) for r in split_points["ranges"]]
+                if on_line:
+                    on_line("MSG", ["", "", "", "Making episodes from chapters " + ", ".join(
+                        f"{a}" if a == b else f"{a}-{b}" for a, b in ranges)])
+                split_points = ranges_cut(chapter_times(extract, ripped), ranges)
+            elif isinstance(split_points, dict):
                 # {"episodes": n, "pts": [..] or None (= automatic), "total": seconds, "review": bool}
                 extract = find_mkvextract(mkvmerge)
                 if not extract:

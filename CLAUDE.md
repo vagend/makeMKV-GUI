@@ -58,8 +58,20 @@ It was started in a regular Claude chat and is continued in Claude Code.
   number, which matches VLC's). Off while ripping or scanning (two readers would slow the rip a lot).
   DVDs only: Blu-rays are mostly copy-protected for VLC. If VLC is missing the app offers to install it
   (winget `VideoLAN.VLC`, Homebrew cask `vlc`, else the download page). Not tried with a real disc yet.
+  Each ▶ closes the VLC the previous preview opened (`close_vlc()`), and a scan or rip closes it too.
 - **Episodes window fixes:** reopening a title set to split automatically crashed the window's setup, so
   nothing in it worked (no way to edit or undo the split); and "I'll enter the chapters" couldn't be chosen.
+- **Episodes by chapter range:** "I'll pick each episode's chapters" takes one entry per episode
+  (`9, 10, 11` = three one-chapter episodes; `1-4, 5-8` = two), and chapters not listed are left out. It used
+  to take the chapters where new episodes start, which the user found confusing. Sent as
+  `{"ranges": [[a, b], ...]}`; `ranges_cut()` makes one mkvmerge `--split parts:` value with a range per
+  episode. Tested with real mkvmerge on a 13-chapter test file. `split_file()` now also handles a split
+  that makes one file (mkvmerge keeps the plain name then, no `-001`).
+
+## Known small issues
+
+- Files cut with `parts:` (keep chapters, episodes by range) end with an empty chapter mark at their very end
+  (the next chapter's start). Harmless; not fixed yet.
 
 ## Ideas not started
 

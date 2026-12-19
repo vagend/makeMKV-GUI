@@ -396,32 +396,58 @@ function autoPts(times, total, n) {
   }
   return pts;
 }
-function epLengths(times, total, pts) {
-  const starts = [0, ...pts.map(p => times[p - 1])], ends = [...pts.map(p => times[p - 1]), total];
-  return starts.map((a, i) => ({ from: i ? pts[i - 1] : 1, to: i < pts.length ? pts[i] - 1 : times.length, secs: ends[i] - a }));
-}
 function fmtLen(sec) {
   sec = Math.max(0, Math.round(sec));
   const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 }
 /* table of episode lengths; flags any episode far from the average so a bad cut stands out */
-function lengthsTable(times, total, pts, names) {
-  const L = epLengths(times, total, pts), avg = total / L.length;
+/* each episode as a chapter range [first, last]: typed ranges, or cuts (pts) turned into ranges */
+function ptsToRanges(pts, n) { const st = [1, ...pts]; return st.map((a, i) => [a, i < pts.length ? pts[i] - 1 : n]); }
+function epRanges(t, h) {
+  if (!h || h.how !== "split") return null;
+  if (h.ranges) return h.ranges;
+  const pts = h.auto ? (t.chapter_times && autoPts(t.chapter_times, t.chapter_total, h.eps)) : h.pts;
+  return pts ? ptsToRanges(pts, t.chapters) : null;
+}
+function rangeLens(times, total, ranges) {
+  return ranges.map(([a, b]) => ({ from: a, to: b, secs: (b < times.length ? times[b] : total) - times[a - 1] }));
+}
+function rangesText(ranges) { return ranges.map(([a, b]) => a === b ? `${a}` : `${a}-${b}`).join(", "); }
+function parseEpRanges(text, chapters) {
+  const parts = text.split(/[\s,]+/).filter(Boolean);
+  if (!parts.length) throw new Error("Type the chapters each episode is made of, e.g. 9, 10, 11 or 1-4, 5-8.");
+  const out = [];
+  for (const p of parts) {
+    const m = p.match(/^(\d+)(?:[-–](\d+))?$/);
+    if (!m) throw new Error(`"${p}" isn't a chapter or a range like 5-8.`);
+    const a = +m[1], b = m[2] ? +m[2] : a;
+    if (a < 1 || b < a) throw new Error(`"${p}": the first chapter has to come before the last.`);
+    if (chapters && b > chapters) throw new Error(`This title only has ${chapters} chapters.`);
+    out.push([a, b]);
+  }
+  out.sort((x, y) => x[0] - y[0]);
+  for (let i = 1; i < out.length; i++)
+    if (out[i][0] <= out[i - 1][1]) throw new Error(`Chapter ${out[i][0]} is in two episodes. Each chapter can only be in one.`);
+  return out;
+}
+function lengthsTable(times, total, ranges, names) {
+  const L = rangeLens(times, total, ranges), kept = L.reduce((a, e) => a + e.secs, 0), avg = kept / L.length;
   const rows = L.map((e, i) => {
     const off = Math.abs(e.secs - avg) / avg > 0.15;
     return `<tr class="${off ? "off" : ""}"><td>Episode ${i + 1}</td><td class="mono">${names && names[i] ? esc(names[i]) : ""}</td>
-      <td>ch. ${e.from}–${e.to}</td><td class="mono r">${fmtLen(e.secs)}${off ? " " + icon("alert", "width:13px;height:13px;vertical-align:-2px") : ""}</td></tr>`;
+      <td>ch. ${e.from === e.to ? e.from : e.from + "–" + e.to}</td><td class="mono r">${fmtLen(e.secs)}${off ? " " + icon("alert", "width:13px;height:13px;vertical-align:-2px") : ""}</td></tr>`;
   }).join("");
   const anyOff = L.some(e => Math.abs(e.secs - avg) / avg > 0.15);
+  const left = total - kept > 1 ? ` ${fmtLen(total - kept)} of the title is left out.` : "";
   return `<table class="lens">${rows}</table>` + (anyOff
-    ? `<div class="hint warnTxt">Marked lengths are far from the average. Check the cuts, or pick the chapters yourself.</div>`
-    : `<div class="hint">Total ${fmtLen(total)}. Episodes on the same disc are usually within a minute or two of each other.</div>`);
+    ? `<div class="hint warnTxt">Marked lengths are far from the average. Check the chapters, or that's just how this disc is.${left}</div>`
+    : `<div class="hint">Total ${fmtLen(kept)}.${left} Episodes on the same disc are usually within a minute or two of each other.</div>`);
 }
 function splitLens(t, h) {   // short "47:21 · 48:02 · 46:44" for the title row, or "" if unknown
-  if (!t.chapter_times || !h || h.how !== "split") return "";
-  const pts = h.auto ? autoPts(t.chapter_times, t.chapter_total, h.eps) : h.pts;
-  return pts ? epLengths(t.chapter_times, t.chapter_total, pts).map(e => fmtLen(e.secs)).join(" · ") : "";
+  if (!t.chapter_times) return "";
+  const r = epRanges(t, h);
+  return r ? rangeLens(t.chapter_times, t.chapter_total, r).map(e => fmtLen(e.secs)).join(" · ") : "";
 }
 
 function rangeSecs(t, rg) {   // length of chapters rg[0]..rg[1], or null if the chapter times aren't known
@@ -439,7 +465,7 @@ function parsePts(text, chapters) {
   if (chapters && u[u.length - 1] > chapters) throw new Error(`This title only has ${chapters} chapters.`);
   return u;
 }
-function epCount(id) { const h = S.how[id]; return !h ? 1 : (h.how === "whole" || h.auto) ? h.eps : h.pts.length + 1; }
+function epCount(id) { const h = S.how[id]; return !h ? 1 : (h.how === "whole" || h.auto) ? h.eps : h.ranges ? h.ranges.length : h.pts.length + 1; }
 function firstEp(id) {
   let ep = +S.start || 0;
   for (const t of B.titles) { if (t.id === id) return ep; if (S.checked.has(t.id)) ep += epCount(t.id); }
@@ -782,7 +808,7 @@ function timeLeft() {
 }
 
 function renderFooter() {
-  const n = request().titles.reduce((a, r) => a + (r.how === "whole" ? 1 : r.how === "split" ? (r.auto ? r.eps : r.pts.length + 1) : 1), 0);
+  const n = request().titles.reduce((a, r) => a + (r.how === "whole" ? 1 : r.how === "split" ? (r.auto ? r.eps : r.ranges ? r.ranges.length : r.pts.length + 1) : 1), 0);
   $("#ripBtn span").textContent = B.busy && B.task === "rip" ? "Ripping…" : n ? `Rip ${n} file${n === 1 ? "" : "s"}` : "Rip";
   $("#ripBtn").disabled = B.busy || !S.checked.size;
   const bar = $("#bar");
@@ -850,11 +876,12 @@ function openEpisodes(id) {
         <div class="ob">
           <div class="row" style="gap:16px">
             <label class="switch"><input type="radio" name="pick" id="eAuto"> Find the cuts automatically</label>
-            <label class="switch"><input type="radio" name="pick" id="eMan"> I'll enter the chapters</label></div>
+            <label class="switch"><input type="radio" name="pick" id="eMan"> I'll pick each episode's chapters</label></div>
           <div class="hint" id="eAutoTxt" style="margin-top:6px">Cuts at the chapters that give the most even episode lengths.</div>
-          <div class="row" id="eManRow" style="margin-top:8px"><span>New episodes start at chapters</span><input class="input mono" id="ePts" style="width:120px" spellcheck="false" placeholder="7,13">
+          <div class="row" id="eManRow" style="margin-top:8px"><span>Episodes are chapters</span><input class="input mono" id="ePts" style="width:170px" spellcheck="false" placeholder="9, 10, 11">
             <button class="btn sm" id="eFill">Fill in</button></div>
           <div class="hint" id="eHint" style="margin-top:6px"></div>
+          <div class="hint" id="eHow" style="margin-top:4px">One entry per episode: <code>9, 10, 11</code> makes three episodes of one chapter each; <code>1-4, 5-8</code> makes two. Chapters you don't list are left out.</div>
           <div id="eLens" style="margin-top:10px"></div>
           <div class="hint" style="margin-top:6px">If the split doesn't work out, the title is saved as one file instead, so nothing is lost.</div>
         </div>
@@ -870,19 +897,19 @@ function openEpisodes(id) {
       <button class="btn" data-x>Cancel</button><button class="btn primary" data-ok>Save</button></div>`,
   (d, close) => {
     const N = d.querySelector("#eN"), P = d.querySelector("#ePts"), hint = d.querySelector("#eHint");
-    P.value = h && h.how === "split" && h.pts ? h.pts.join(",") : "";   // an automatic split has no pts saved
+    P.value = h && h.how === "split" && !h.auto && epRanges(t, h) ? rangesText(epRanges(t, h)) : "";
     const nEps = () => Math.max(2, Math.min(50, parseInt(N.value) || 2));
     const fill = () => {
       const a = t.chapter_times && autoPts(t.chapter_times, t.chapter_total, nEps());
-      if (a) { P.value = a.join(","); hint.textContent = "Filled in the most even cuts. Change any number and the lengths update."; return; }
+      if (a) { P.value = rangesText(ptsToRanges(a, t.chapters)); hint.textContent = "Filled in the most even episodes. Change any number and the lengths update."; return; }
       const g = guessPts(t.chapters, nEps());
-      if (g) { P.value = g.join(","); hint.textContent = `Filled in ${t.chapters / nEps()} chapters per episode. It's a guess — check one episode change in VLC if you can.`; }
+      if (g) { P.value = rangesText(ptsToRanges(g, t.chapters)); hint.textContent = `Filled in ${t.chapters / nEps()} chapters per episode. It's a guess — check one episode change in VLC if you can.`; }
       else hint.textContent = `${t.chapters} chapters don't divide evenly into ${nEps()} episodes, so type the chapters in yourself.`;
     };
     const sync = () => {
       d.querySelectorAll(".opt").forEach(o => { o.classList.toggle("on", o.dataset.how === how); o.querySelector(".ot input").checked = o.dataset.how === how; });
       d.querySelector("#eAuto").checked = !manual; d.querySelector("#eMan").checked = manual;
-      d.querySelector("#eManRow").hidden = !manual; d.querySelector("#eAutoTxt").hidden = manual; hint.hidden = !manual;
+      d.querySelector("#eManRow").hidden = d.querySelector("#eHow").hidden = !manual; d.querySelector("#eAutoTxt").hidden = manual; hint.hidden = !manual;
       const f = firstEp(id); d.querySelector("#eWhole").textContent = multiName(f, f + nEps() - 1);
       showLens();
     };
@@ -892,13 +919,13 @@ function openEpisodes(id) {
         box.innerHTML = `<div class="hint">MKV Ripper couldn't read the chapter times from the disc, so it will show you the episode lengths after ripping this title and wait for your OK before splitting.</div>`;
         return;
       }
-      let pts = null;
-      if (manual) { try { pts = parsePts(P.value, t.chapters); } catch (e) { box.innerHTML = ""; return; } }
-      else pts = autoPts(t.chapter_times, t.chapter_total, nEps());
-      if (!pts) { box.innerHTML = `<div class="hint warnTxt">Can't make ${nEps()} episodes from ${t.chapters} chapters.</div>`; return; }
+      let ranges = null;
+      if (manual) { try { ranges = parseEpRanges(P.value, t.chapters); } catch (e) { box.innerHTML = P.value.trim() ? `<div class="hint warnTxt">${esc(e.message)}</div>` : ""; return; } }
+      else { const pts = autoPts(t.chapter_times, t.chapter_total, nEps()); ranges = pts && ptsToRanges(pts, t.chapters); }
+      if (!ranges) { box.innerHTML = `<div class="hint warnTxt">Can't make ${nEps()} episodes from ${t.chapters} chapters.</div>`; return; }
       const f = firstEp(id);
-      box.innerHTML = (manual ? "" : `<div class="hint" style="margin-bottom:4px">Cuts at chapters <b class="mono">${pts.join(", ")}</b></div>`) +
-        lengthsTable(t.chapter_times, t.chapter_total, pts, pts.concat(0).map((_, i) => (S.prefix || "") + (f + i)));
+      box.innerHTML = (manual ? "" : `<div class="hint" style="margin-bottom:4px">Episodes are chapters <b class="mono">${rangesText(ranges)}</b></div>`) +
+        lengthsTable(t.chapter_times, t.chapter_total, ranges, ranges.map((_, i) => (S.prefix || "") + (f + i)));
     };
     d.querySelectorAll(".opt").forEach(o => o.addEventListener("click", e => {
       how = o.dataset.how;
@@ -909,7 +936,7 @@ function openEpisodes(id) {
     }));
     d.querySelectorAll(".stepper button").forEach(b => b.onclick = e => { e.preventDefault(); N.value = nEps() + +b.dataset.d; if (manual) fill(); sync(); });
     N.oninput = () => { sync(); };
-    P.oninput = () => showLens();
+    P.oninput = () => { hint.textContent = ""; try { N.value = Math.max(1, parseEpRanges(P.value, t.chapters).length); } catch (e) { /* shown below */ } sync(); };
     d.querySelector("#eFill").onclick = e => { e.preventDefault(); fill(); showLens(); };
     d.querySelector("#eAuto").onchange = () => { manual = false; sync(); };
     d.querySelector("#eMan").onchange = () => { manual = true; if (!P.value) fill(); sync(); };
@@ -920,7 +947,7 @@ function openEpisodes(id) {
       const err = d.querySelector("#eErr");
       try {
         S.how[id] = how === "whole" ? { how: "whole", eps: nEps() }
-          : manual ? { how: "split", pts: parsePts(P.value, t.chapters) } : { how: "split", auto: true, eps: nEps() };
+          : manual ? { how: "split", ranges: parseEpRanges(P.value, t.chapters) } : { how: "split", auto: true, eps: nEps() };
       } catch (e) { err.textContent = e.message; err.hidden = false; return; }
       delete S.range[id];             // splitting works on the whole title
       S.checked.add(id); close(); refreshNames();
@@ -1186,7 +1213,7 @@ function openReview(r) {
     P.value = (r.pts.length ? r.pts : autoPts(r.times, r.total, r.episodes) || []).join(",");
     const show = () => {
       err.hidden = true;
-      try { const pts = parsePts(P.value, r.times.length); box.innerHTML = lengthsTable(r.times, r.total, pts, r.names); return pts; }
+      try { const pts = parsePts(P.value, r.times.length); box.innerHTML = lengthsTable(r.times, r.total, ptsToRanges(pts, r.times.length), r.names); return pts; }
       catch (e) { box.innerHTML = ""; err.textContent = e.message; err.hidden = false; return null; }
     };
     P.oninput = show;

@@ -223,6 +223,7 @@ class Api:
         disc, minlen = int(disc), int(minlen)
 
         def work():
+            core.close_vlc()                 # a preview holds the disc
             self._set(status="Reading the disc (this can take a minute)...", result=None)
             self._logline(f"--- Scanning disc:{disc}")
             titles = core.scan_titles(exe, disc, minlen, self._robot)
@@ -309,7 +310,14 @@ class Api:
             if r.get("range"):                       # keeping only some chapters: one episode, no splitting
                 how, eps, pts = "single", 1, []
             t = next((x for x in self._s["titles"] if x["id"] == r["id"]), {})
-            if how == "split" and (pts or (r.get("auto") and eps > 1)):
+            ranges = [[int(a), int(b)] for a, b in (r.get("ranges") or [])] if how == "split" else []
+            if ranges:                               # one episode per chapter range; other chapters left out
+                n = len(ranges)
+                names = core.build_names(prefix, ep, n)
+                whole = os.path.splitext(names[0] if n == 1 else core.build_multi_name(prefix, ep, ep + n - 1))[0]
+                plan.append((r["id"], names, {"ranges": ranges}, f"{whole} (whole title).mkv"))
+                ep += n
+            elif how == "split" and (pts or (r.get("auto") and eps > 1)):
                 n = len(pts) + 1 if pts else eps
                 known = t.get("chapter_times")
                 if known and not pts:                # same automatic cuts the episodes dialog showed
@@ -375,6 +383,7 @@ class Api:
         disc, minlen = sc["disc"], sc["minlen"]
 
         def work():
+            core.close_vlc()                 # a preview reading the disc would slow the rip a lot
             for _, paths, _, _ in plan:
                 for p in paths:
                     os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -388,7 +397,10 @@ class Api:
                     names = os.path.basename(paths[0]) + (f" … {os.path.basename(paths[-1])}" if len(paths) > 1 else "")
                     self._set(status=f"Ripping title {lab} ({n} of {len(plan)})", progress=0)
                     self._logline(f"--- Title {lab} -> {names}")
-                    if isinstance(pts, dict):
+                    if isinstance(pts, dict) and pts.get("ranges"):
+                        self._logline("Will make episodes from chapters " + ", ".join(
+                            str(a) if a == b else f"{a}-{b}" for a, b in pts["ranges"]))
+                    elif isinstance(pts, dict):
                         self._logline(f"Will split into {pts['episodes']} episodes; you'll check the lengths before it splits")
                     elif pts:
                         self._logline(f"Will split before chapters {','.join(map(str, pts))}")
