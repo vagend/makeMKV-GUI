@@ -51,7 +51,7 @@ It was started in a regular Claude chat and is continued in Claude Code.
 - Movies save flat if the `movie_folder` setting is missing (the old fallback was the per-movie folder).
 - **Workflow:** every branch push builds; only `main` publishes; concurrency is per branch.
 
-## On `feature/vlc-preview` (not merged yet; ask before merging)
+## On `feature/keep-chapters-cstrzt` since build 35 (not merged yet; ask before merging)
 
 - **Preview in VLC:** a ▶ on each DVD title row and on each chapter in the Chapters window opens VLC at
   `dvd:///<disc folder>/#<DVD title>:<chapter>` (`vlc_dvd_address()`; the title is MakeMKV's source title
