@@ -852,7 +852,7 @@ function openEpisodes(id) {
       <button class="btn" data-x>Cancel</button><button class="btn primary" data-ok>Save</button></div>`,
   (d, close) => {
     const N = d.querySelector("#eN"), P = d.querySelector("#ePts"), hint = d.querySelector("#eHint");
-    P.value = h && h.how === "split" ? h.pts.join(",") : "";
+    P.value = h && h.how === "split" && h.pts ? h.pts.join(",") : "";   // an automatic split has no pts saved
     const nEps = () => Math.max(2, Math.min(50, parseInt(N.value) || 2));
     const fill = () => {
       const a = t.chapter_times && autoPts(t.chapter_times, t.chapter_total, nEps());
@@ -882,7 +882,13 @@ function openEpisodes(id) {
       box.innerHTML = (manual ? "" : `<div class="hint" style="margin-bottom:4px">Cuts at chapters <b class="mono">${pts.join(", ")}</b></div>`) +
         lengthsTable(t.chapter_times, t.chapter_total, pts, pts.concat(0).map((_, i) => (S.prefix || "") + (f + i)));
     };
-    d.querySelectorAll(".opt").forEach(o => o.addEventListener("click", () => { how = o.dataset.how; sync(); }));
+    d.querySelectorAll(".opt").forEach(o => o.addEventListener("click", e => {
+      how = o.dataset.how;
+      // the Auto / I'll enter radios sit inside this box: take their choice here, or sync() would undo it
+      if (e.target.id === "eMan" && !manual) { manual = true; if (!P.value) fill(); }
+      else if (e.target.id === "eAuto") manual = false;
+      sync();
+    }));
     d.querySelectorAll(".stepper button").forEach(b => b.onclick = e => { e.preventDefault(); N.value = nEps() + +b.dataset.d; if (manual) fill(); sync(); });
     N.oninput = () => { sync(); };
     P.oninput = () => showLens();
